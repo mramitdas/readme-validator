@@ -4,18 +4,18 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .db.database import engine, Base  # From your db.py
+from src.db.database import engine, Base  # From your db.py (adjusted import)
 
-# Import routers/models as needed, e.g., from routers import api_router
-# from models import *  # If defining models here or importing
+# Import routers
+from src.routers.crawler import router as crawler_router  # Crawler endpoints
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: Create tables if they don't exist (dev only; Alembic for prod)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    print("🚀 App started - Tables ready!")
+    # Startup: Tables managed by Alembic (create_all commented for prod/dev consistency)
+    # async with engine.begin() as conn:
+    #     await conn.run_sync(Base.metadata.create_all)
+    print("🚀 App started!")
     yield
     # Shutdown: Clean up resources
     await engine.dispose()
@@ -25,8 +25,8 @@ async def lifespan(app: FastAPI):
 # Create app with lifespan
 app = FastAPI(title="SwiftGrab API", lifespan=lifespan)
 
-# Include routers (e.g., for video download endpoints)
-# app.include_router(api_router, prefix="/api")
+# Include routers
+app.include_router(crawler_router, prefix="/api/v1")  # Optional prefix for versioning
 
 
 # Example root endpoint

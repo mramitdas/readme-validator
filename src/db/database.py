@@ -6,7 +6,7 @@ from typing import AsyncGenerator
 # Database URL - Load from environment for security (e.g., via .env file)
 SQLALCHEMY_DATABASE_URL = os.getenv(
     "DATABASE_URL", 
-    "postgresql+asyncpg://user:password@localhost/mydb"
+    "postgresql+asyncpg://postgres:admin@localhost:5432/SwiftGrab"
 )
 
 # Performance-tuned async engine with connection pooling

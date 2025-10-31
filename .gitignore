@@ -5,6 +5,10 @@
 ### dotenv ###
 .env
 
+# Alembic specific
+alembic.ini
+env.pyc
+
 ### Linux ###
 *~
 

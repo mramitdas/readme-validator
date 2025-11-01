@@ -14,15 +14,13 @@ router = APIRouter(prefix="/crawler", tags=["crawler"])
 from .utils import background_crawler, crawler_jobs  # Import your background function
 
 
-@router.post("/", status_code=202)
+@router.post("/incestflix", status_code=202)
 async def domain_crawler(
     background_tasks: BackgroundTasks,
-    target_domain: str = Query(..., description="Target domain to crawl"),
     target_url: Optional[str] = Query(None, description="Optional starting URL"),
 ):
     """Start the crawler in the background."""
-    if not target_domain:
-        raise HTTPException(status_code=400, detail="Target domain required")
+    target_domain = "incestflix"
 
     # Create a unique job ID
     job_id = str(uuid.uuid4())

@@ -5,7 +5,7 @@ import time
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Path, Query
 from fastapi.responses import JSONResponse
 
 router = APIRouter(prefix="/crawler", tags=["crawler"])
@@ -37,3 +37,25 @@ async def domain_crawler(
     background_tasks.add_task(background_crawler, job_id, target_domain, target_url)
 
     return {"message": "Crawler started", "job_id": job_id, "target": target_domain}
+
+
+@router.get("/{job_id}", status_code=200)
+async def get_crawler_status(job_id: str = Path(..., description="Job ID to check")):
+    """Check crawler job status and result (async)."""
+    job = crawler_jobs.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Invalid job_id")
+
+    result_summary = (
+        f"{job['result'].get('total_urls', 0)} URLs extracted."
+        if job["result"] and job["result"].get("total_urls")
+        else "Result not ready yet."
+    )
+
+    return {
+        "job_id": job_id,
+        "status": job["status"],
+        "target": job["target"],
+        "started_at": job["started_at"],
+        "result": result_summary,
+    }

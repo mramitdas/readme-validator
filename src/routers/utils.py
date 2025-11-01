@@ -3,6 +3,7 @@ import asyncio
 from src.db.database import AsyncSessionLocal
 from src.services.crawler.incestflix import main as incestflix_crawler
 from src.services.crud.utils import *
+from src.models.incestflix import IncestFlix
 
 crawler_jobs = {}
 
@@ -16,6 +17,7 @@ async def background_crawler(
             crawler_jobs[job_id]["status"] = "running"
 
             if target_domain == "incestflix":
+                model = IncestFlix
                 if not target_url:
                     # Await the async meta query with explicit db
                     meta = await get_last_meta_record_by_domain(
@@ -32,7 +34,7 @@ async def background_crawler(
 
                 # Await async DB ops with explicit db
                 await upsert_meta_record(domain=target_domain, link=first_url, db=db)
-                added_count, skipped_count = await insert_data(filtered_urls, db=db)
+                added_count, skipped_count = await insert_data(filtered_urls, model, db=db)
 
                 crawler_jobs[job_id]["status"] = "completed"
                 crawler_jobs[job_id]["result"] = {

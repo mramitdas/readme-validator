@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.db.database import engine, Base  # From your db.py (adjusted import)
 
 # Import routers
-from src.routers.crawler import router as crawler_router  # Crawler endpoints
+from src.routers import router  # Crawler endpoints
 
 
 @asynccontextmanager
@@ -26,7 +26,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="SwiftGrab API", lifespan=lifespan)
 
 # Include routers
-app.include_router(crawler_router, prefix="/api/v1")  # Optional prefix for versioning
+app.include_router(router)  # Optional prefix for versioning
 
 
 # Example root endpoint

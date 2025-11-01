@@ -1,6 +1,6 @@
 # utils/meta.py - Async utility for Meta model queries
 
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from fastapi import Depends
 from sqlalchemy import (
@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.database import get_db
 from src.models.base import StatusEnum
-from src.models.incestflix import IncestFlix
+from src.models.base import VideoLinkBase
 from src.models.utils import Meta
 
 
@@ -61,35 +61,39 @@ async def upsert_meta_record(
 
 async def insert_data(
     urls: List[str],
+    model: type[VideoLinkBase],  # Required: e.g., IncestFlix or MilfNut
     status: Optional[StatusEnum] = StatusEnum.Pending,
     db: AsyncSession = Depends(get_db),
-):
+) -> Tuple[int, int]:
     """
-    Bulk insert new video URLs into the database, skipping duplicates.
-    Assumes IncestFlix table; adjust model for other sites.
+    Bulk insert new video URLs into the specified model/table, skipping duplicates.
+    Always returns (added_count, skipped_count) for DB duplicates.
     """
     if not urls:
         print("⚠️ No URLs provided to insert.")
-        return
+        return 0, 0
 
     # Step 1: Fetch existing URLs to avoid duplicates
-    result = await db.execute(select(IncestFlix.link).where(IncestFlix.link.in_(urls)))
+    result = await db.execute(select(model.link).where(model.link.in_(urls)))
     existing = result.scalars().all()
     existing_set = set(existing)
+    skipped_count = len(existing_set)
 
     # Step 2: Filter new URLs
     new_urls = [url for url in urls if url not in existing_set]
+    added_count = len(new_urls)
     if not new_urls:
         print("✅ All URLs already exist in DB.")
-        return
+        return added_count, skipped_count
 
     # Step 3: Bulk insert new ones
-    stmt = pg_insert(IncestFlix).values(
+    stmt = pg_insert(model).values(
         [{"link": url, "status": status} for url in new_urls]
     )
     await db.execute(stmt)
     await db.commit()
 
     print(
-        f"✅ Inserted {len(new_urls)} new URLs (skipped {len(existing_set)} duplicates)."
+        f"✅ Inserted {added_count} new URLs into {model.__tablename__} (skipped {skipped_count} duplicates)."
     )
+    return added_count, skipped_count

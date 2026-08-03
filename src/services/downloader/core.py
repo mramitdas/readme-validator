@@ -1,6 +1,6 @@
 # services/downloader/core.py - Generic download infrastructure (queue, status, utils)
-# Incestflix-specific download logic was removed; site-specific downloaders
-# should extend this infrastructure or be placed in separate modules.
+# Site-specific download logic should extend this infrastructure or be
+# placed in separate modules.
 
 import os
 import multiprocessing as mp

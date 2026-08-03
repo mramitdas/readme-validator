@@ -16,7 +16,7 @@ def get_video_links(url: str) -> list[str]:
 
     soup = BeautifulSoup(response.text, "html.parser")
     return [
-        f"https:{a.get("href")}"
+        f"https:{a.get('href')}"
         for a in soup.find_all("a", id="videolink")
         if a.get("href")
     ]

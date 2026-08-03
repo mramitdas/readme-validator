@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Optional
 
 from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,6 +36,15 @@ async def lifespan(app: FastAPI):
 
 # Create app with lifespan
 app = FastAPI(title="SwiftGrab API", lifespan=lifespan)
+
+# CORS middleware for frontend
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # Include routers
 app.include_router(router)  # Optional prefix for versioning

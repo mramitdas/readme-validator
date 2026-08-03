@@ -1,0 +1,180 @@
+# src/services/downloader/hls.py - Parallel HLS segment downloader with merging
+
+import concurrent.futures
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import urllib.parse
+from typing import List, Tuple
+
+import requests
+
+from src.core.config import PARALLEL_SEGMENTS, REQUEST_TIMEOUT, USER_AGENT
+
+HEADERS = {"User-Agent": USER_AGENT}
+
+
+def parse_m3u8(playlist_content: str) -> List[str]:
+    """
+    Parse an m3u8 playlist and return the list of segment filenames/URLs.
+    Handles both relative and absolute segment URLs.
+    """
+    segments = []
+    lines = playlist_content.strip().split("\n")
+    for i, line in enumerate(lines):
+        line = line.strip()
+        if line.startswith("#EXTINF"):
+            # Next non-comment line is the segment
+            for j in range(i + 1, len(lines)):
+                seg = lines[j].strip()
+                if seg and not seg.startswith("#"):
+                    segments.append(seg)
+                    break
+    return segments
+
+
+def resolve_segment_url(m3u8_url: str, segment: str) -> str:
+    """Resolve a segment filename to a full URL."""
+    if segment.startswith("http://") or segment.startswith("https://"):
+        return segment
+    # Relative URL - resolve against the m3u8 URL
+    base = m3u8_url.rsplit("/", 1)[0] + "/"
+    return urllib.parse.urljoin(base, segment)
+
+
+def download_segment(
+    seg_url: str, output_path: str, index: int, total: int
+) -> Tuple[int, int]:
+    """
+    Download a single HLS segment.
+    Returns (index, bytes_downloaded).
+    """
+    try:
+        resp = requests.get(seg_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+        resp.raise_for_status()
+        with open(output_path, "wb") as f:
+            f.write(resp.content)
+        return index, len(resp.content)
+    except Exception as e:
+        print(f"⚠️ Segment {index}/{total} failed: {e}")
+        return index, 0
+
+
+def download_hls_parallel(
+    m3u8_url: str,
+    output_path: str,
+    max_workers: int = PARALLEL_SEGMENTS,
+    progress_callback=None,
+) -> str:
+    """
+    Download an HLS stream by downloading all segments in parallel,
+    then merging them into a single file using ffmpeg.
+
+    Args:
+        m3u8_url: URL of the m3u8 playlist
+        output_path: Path to save the final merged file
+        max_workers: Number of parallel segment downloads
+        progress_callback: Optional callback(completed, total, bytes_downloaded)
+
+    Returns:
+        Path to the merged output file
+    """
+    # 1. Fetch the m3u8 playlist
+    resp = requests.get(m3u8_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+    resp.raise_for_status()
+    playlist = resp.text
+
+    # 2. Parse segments
+    segments = parse_m3u8(playlist)
+    if not segments:
+        raise ValueError(f"No segments found in m3u8 playlist: {m3u8_url}")
+
+    total_segments = len(segments)
+    print(f"📋 Found {total_segments} segments, downloading with {max_workers} parallel workers...")
+
+    # 3. Create temp directory for segments
+    temp_dir = tempfile.mkdtemp(prefix="swiftgrab_")
+    seg_paths = [os.path.join(temp_dir, f"seg_{i:05d}.ts") for i in range(total_segments)]
+
+    # 4. Resolve all segment URLs
+    seg_urls = [resolve_segment_url(m3u8_url, s) for s in segments]
+
+    # 5. Download all segments in parallel
+    completed = 0
+    total_bytes = 0
+    start_time = time.time()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = {
+            executor.submit(download_segment, seg_urls[i], seg_paths[i], i, total_segments): i
+            for i in range(total_segments)
+        }
+
+        for future in concurrent.futures.as_completed(futures):
+            idx, bytes_dl = future.result()
+            completed += 1
+            total_bytes += bytes_dl
+
+            if progress_callback:
+                progress_callback(completed, total_segments, total_bytes)
+
+            if completed % 10 == 0 or completed == total_segments:
+                elapsed = time.time() - start_time
+                speed = total_bytes / elapsed / 1024 / 1024 if elapsed > 0 else 0
+                print(f"  ⬇️ {completed}/{total_segments} segments ({speed:.1f} MB/s)")
+
+    elapsed = time.time() - start_time
+    speed = total_bytes / elapsed / 1024 / 1024 if elapsed > 0 else 0
+    print(f"✅ Downloaded {total_segments} segments in {elapsed:.1f}s ({speed:.1f} MB/s)")
+
+    # 6. Merge segments using ffmpeg
+    print("🔗 Merging segments with ffmpeg...")
+    merge_start = time.time()
+
+    # Create concat list file
+    concat_file = os.path.join(temp_dir, "concat.txt")
+    with open(concat_file, "w") as f:
+        for seg_path in seg_paths:
+            f.write(f"file '{seg_path}'\n")
+
+    # Run ffmpeg to merge
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-f", "concat",
+        "-safe", "0",
+        "-i", concat_file,
+        "-c", "copy",
+        output_path,
+    ]
+
+    result = subprocess.run(
+        cmd, capture_output=True, text=True, timeout=600
+    )
+
+    if result.returncode != 0:
+        # Try with re-encode as fallback
+        print(f"⚠️ Direct copy failed, re-encoding...")
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-f", "concat",
+            "-safe", "0",
+            "-i", concat_file,
+            "-c:v", "libx264",
+            "-c:a", "aac",
+            output_path,
+        ]
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        if result.returncode != 0:
+            raise RuntimeError(f"ffmpeg merge failed: {result.stderr[-500:]}")
+
+    merge_time = time.time() - merge_start
+    print(f"✅ Merged in {merge_time:.1f}s")
+
+    # 7. Clean up temp files
+    shutil.rmtree(temp_dir, ignore_errors=True)
+
+    return output_path

@@ -1,17 +1,211 @@
-# services/downloader/core.py - Generic download infrastructure (queue, status, utils)
-# Site-specific download logic should extend this infrastructure or be
-# placed in separate modules.
+# src/services/downloader/core.py - Download queue with FCFS and configurable concurrency
 
 import os
-import multiprocessing as mp
+import re
+import threading
+import time
+import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Dict, List, Optional
 
-# Process-safe globals (use Manager for sharing)
-mp_manager = mp.Manager()
-download_queue = mp_manager.Queue()  # Process-safe queue
-download_status = mp_manager.dict()  # Process-safe dict for status
-MAX_CONCURRENT_DOWNLOADS = mp.cpu_count() // 2 or 2  # Dynamic: half cores
+from src.core.config import ACTIVE_DOWNLOAD_LIMIT, DOWNLOAD_DIR
+from src.services.downloader.hls import download_hls_parallel
+from src.services.downloader.milfnut import extract_download_url
+
+# In-memory download queue (FCFS)
+_download_queue: List[dict] = []
+_active_downloads: Dict[str, dict] = {}
+_completed_downloads: Dict[str, dict] = {}
+_failed_downloads: Dict[str, dict] = {}
+
+# Threading lock for queue operations
+_queue_lock = threading.Lock()
+
+# Worker thread
+_worker_thread: Optional[threading.Thread] = None
+_worker_running = False
+
+
+def _sanitize_filename(name: str) -> str:
+    """Sanitize a filename to be safe on the filesystem."""
+    # Remove invalid characters
+    name = re.sub(r'[<>:"/\\|?*]', "_", name)
+    # Remove control characters
+    name = "".join(c for c in name if ord(c) >= 32)
+    # Trim length
+    return name[:200].strip()
+
+
+def add_to_queue(url: str, title: str = "") -> dict:
+    """
+    Add a URL to the download queue (FCFS).
+    Returns the queue item dict.
+    """
+    item = {
+        "id": str(uuid.uuid4()),
+        "url": url,
+        "title": title,
+        "status": "queued",
+        "added_at": datetime.utcnow().isoformat() + "Z",
+        "started_at": None,
+        "completed_at": None,
+        "file_path": None,
+        "error": None,
+    }
+    with _queue_lock:
+        _download_queue.append(item)
+    _ensure_worker()
+    return item
+
+
+def add_bulk_to_queue(urls: List[str]) -> List[dict]:
+    """Add multiple URLs to the download queue."""
+    items = []
+    for url in urls:
+        items.append(add_to_queue(url))
+    return items
+
+
+def get_queue() -> List[dict]:
+    """Get the current download queue."""
+    with _queue_lock:
+        return list(_download_queue)
+
+
+def get_active_downloads() -> List[dict]:
+    """Get currently active downloads."""
+    with _queue_lock:
+        return list(_active_downloads.values())
+
+
+def get_completed_downloads() -> List[dict]:
+    """Get completed downloads."""
+    with _queue_lock:
+        return list(_completed_downloads.values())
+
+
+def get_failed_downloads() -> List[dict]:
+    """Get failed downloads."""
+    with _queue_lock:
+        return list(_failed_downloads.values())
+
+
+def get_all_downloads() -> List[dict]:
+    """Get all downloads (queued, active, completed, failed)."""
+    with _queue_lock:
+        return (
+            list(_download_queue)
+            + list(_active_downloads.values())
+            + list(_completed_downloads.values())
+            + list(_failed_downloads.values())
+        )
+
+
+def get_download(download_id: str) -> Optional[dict]:
+    """Get a specific download by ID."""
+    with _queue_lock:
+        for item in _download_queue:
+            if item["id"] == download_id:
+                return item
+        for item in _active_downloads.values():
+            if item["id"] == download_id:
+                return item
+        for item in _completed_downloads.values():
+            if item["id"] == download_id:
+                return item
+        for item in _failed_downloads.values():
+            if item["id"] == download_id:
+                return item
+    return None
+
+
+def _ensure_worker():
+    """Start the worker thread if not already running."""
+    global _worker_thread, _worker_running
+    if _worker_thread is None or not _worker_thread.is_alive():
+        _worker_running = True
+        _worker_thread = threading.Thread(target=_worker_loop, daemon=True)
+        _worker_thread.start()
+
+
+def _worker_loop():
+    """Main worker loop: FCFS queue processing with configurable concurrency."""
+    global _worker_running
+    while _worker_running:
+        # Check if we can start more downloads
+        with _queue_lock:
+            active_count = len(_active_downloads)
+            available_slots = ACTIVE_DOWNLOAD_LIMIT - active_count
+
+            if available_slots > 0 and _download_queue:
+                # FCFS: take the first item from the queue
+                item = _download_queue.pop(0)
+                item["status"] = "downloading"
+                item["started_at"] = datetime.utcnow().isoformat() + "Z"
+                _active_downloads[item["id"]] = item
+            else:
+                item = None
+
+        if item:
+            # Start download in a separate thread
+            thread = threading.Thread(
+                target=_download_worker, args=(item,), daemon=True
+            )
+            thread.start()
+        else:
+            # No work to do, sleep briefly
+            time.sleep(1)
+
+
+def _download_worker(item: dict):
+    """Download a single item using parallel HLS segment downloader."""
+    try:
+        # Extract the actual download URL if it's a milfnut page
+        download_url = item["url"]
+        title = item["title"]
+
+        if "milfnut.com" in item["url"]:
+            info = extract_download_url(item["url"])
+            download_url = info["url"]
+            if not title:
+                title = info["title"]
+
+        # Create download directory
+        os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+
+        # Sanitize title for filename
+        safe_title = _sanitize_filename(title) if title else f"video_{item['id'][:8]}"
+        output_path = os.path.join(DOWNLOAD_DIR, f"{safe_title}.mp4")
+
+        # Download using parallel HLS segment downloader
+        file_path = download_hls_parallel(download_url, output_path)
+
+        # Update item as completed
+        with _queue_lock:
+            item["status"] = "completed"
+            item["completed_at"] = datetime.utcnow().isoformat() + "Z"
+            item["file_path"] = file_path
+            _active_downloads.pop(item["id"], None)
+            _completed_downloads[item["id"]] = item
+
+        print(f"✅ Downloaded: {title} -> {file_path}")
+
+    except Exception as e:
+        # Update item as failed
+        with _queue_lock:
+            item["status"] = "failed"
+            item["completed_at"] = datetime.utcnow().isoformat() + "Z"
+            item["error"] = str(e)
+            _active_downloads.pop(item["id"], None)
+            _failed_downloads[item["id"]] = item
+
+        print(f"❌ Download failed: {item['url']} - {e}")
+
+
+def stop_worker():
+    """Stop the worker thread."""
+    global _worker_running
+    _worker_running = False
 
 
 def format_eta(seconds: Optional[float]) -> str:

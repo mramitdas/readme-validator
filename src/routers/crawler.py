@@ -1,8 +1,7 @@
-# routers/crawler.py - FastAPI router for domain crawler endpoints
+# src/routers/crawler.py - FastAPI router for domain crawler endpoints
 
 import time
 import uuid
-from typing import Optional
 
 from fastapi import (
     APIRouter,
@@ -11,15 +10,13 @@ from fastapi import (
     Depends,
     HTTPException,
     Path,
-    Query,
 )
-from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.database import get_db
-from src.schemas.milfnut import MilfNutCrawlerPayload
+from src.schemas.milfnut import MilfNutCrawlerPayload, MilfNutCrawlerUrlPayload
 
-from .utils import background_crawler, crawler_jobs
+from .utils import background_crawler, background_crawler_url, crawler_jobs
 
 router = APIRouter(prefix="/crawler", tags=["crawler"])
 
@@ -55,6 +52,47 @@ async def milfnut_crawler(
         "job_id": job_id,
         "target": target_domain,
         "keywords": list(payload.target.keys()),
+    }
+
+
+@router.post("/milfnut/url", status_code=202)
+async def milfnut_crawler_url(
+    background_tasks: BackgroundTasks,
+    payload: MilfNutCrawlerUrlPayload = Body(
+        ..., description="Search URL to crawl for milfnut"
+    ),
+):
+    """
+    Start the milfnut crawler from a search URL.
+    Fetches every video URL from the page and repeats until the limit
+    configured in the config file or the last URL present in the DB.
+    """
+    target_domain = "milfnut"
+
+    # Create a unique job ID
+    job_id = str(uuid.uuid4())
+    crawler_jobs[job_id] = {
+        "status": "pending",
+        "target": target_domain,
+        "payload": {
+            "url": payload.url,
+            "max_pages": payload.max_pages,
+            "max_urls": payload.max_urls,
+        },
+        "result": None,
+        "started_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+    # Add to background tasks
+    background_tasks.add_task(
+        background_crawler_url, job_id, target_domain, payload.url
+    )
+
+    return {
+        "message": "Milfnut URL crawler started",
+        "job_id": job_id,
+        "target": target_domain,
+        "url": payload.url,
     }
 
 

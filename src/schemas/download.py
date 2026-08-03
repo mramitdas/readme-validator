@@ -1,0 +1,46 @@
+# src/schemas/download.py - Pydantic schemas for download endpoints
+
+from typing import List, Optional
+
+from pydantic import BaseModel, Field
+
+
+class AddDownloadPayload(BaseModel):
+    url: str = Field(..., description="URL of the video to download")
+
+
+class AddBulkDownloadPayload(BaseModel):
+    urls: List[str] = Field(
+        ..., description="List of video URLs to download"
+    )
+
+
+class DownloadItemResponse(BaseModel):
+    id: str
+    url: str
+    title: str = ""
+    status: str
+    added_at: Optional[str] = None
+    started_at: Optional[str] = None
+    completed_at: Optional[str] = None
+    file_path: Optional[str] = None
+    error: Optional[str] = None
+
+
+class AddDownloadResponse(BaseModel):
+    message: str
+    download: DownloadItemResponse
+
+
+class AddBulkDownloadResponse(BaseModel):
+    message: str
+    added_count: int
+    downloads: List[DownloadItemResponse]
+
+
+class QueueResponse(BaseModel):
+    queued: List[DownloadItemResponse]
+    active: List[DownloadItemResponse]
+    completed: List[DownloadItemResponse]
+    failed: List[DownloadItemResponse]
+    active_limit: int

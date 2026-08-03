@@ -61,7 +61,7 @@ async def upsert_meta_record(
 
 async def insert_data(
     urls: List[str],
-    model: type[VideoLinkBase],  # Required: e.g., IncestFlix or MilfNut
+    model: type[VideoLinkBase],  # Required: e.g., MilfNut
     status: Optional[StatusEnum] = StatusEnum.Pending,
     db: AsyncSession = Depends(get_db),
 ) -> Tuple[int, int]:

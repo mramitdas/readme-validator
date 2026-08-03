@@ -6,7 +6,6 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.database import get_db
-from src.models.incestflix import IncestFlix
 from src.models.milfnut import MilfNut
 from src.schemas.video import AddUrlsPayload, AddUrlsResponse
 from src.services.crud.utils import insert_data
@@ -20,7 +19,7 @@ async def add_urls(
     db: AsyncSession = Depends(get_db),
 ):
     """
-    Add URLs to a specified table (incestflix or milfnut).
+    Add URLs to a specified table (milfnut).
     Input duplicates are automatically deduplicated; DB duplicates are skipped and reported.
     """
     # Parse and dedup newline-separated URLs
@@ -31,7 +30,7 @@ async def add_urls(
         raise HTTPException(status_code=400, detail="No valid URLs after parsing")
 
     # Map table_name to model
-    model_map = {"incestflix": IncestFlix, "milfnut": MilfNut}
+    model_map = {"milfnut": MilfNut}
     model = model_map[payload.table_name]
 
     # Insert (returns added/skipped for DB dups)

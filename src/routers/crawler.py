@@ -24,33 +24,6 @@ from .utils import background_crawler, crawler_jobs
 router = APIRouter(prefix="/crawler", tags=["crawler"])
 
 
-@router.post("/incestflix", status_code=202)
-async def incestflix_crawler(
-    background_tasks: BackgroundTasks,
-    target_url: Optional[str] = Query(None, description="Optional starting URL"),
-):
-    """Start the incestflix crawler in the background."""
-    target_domain = "incestflix"
-
-    # Create a unique job ID
-    job_id = str(uuid.uuid4())
-    crawler_jobs[job_id] = {
-        "status": "pending",
-        "target": target_domain,
-        "result": None,
-        "started_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-    }
-
-    # Add to background tasks (runs after response)
-    background_tasks.add_task(background_crawler, job_id, target_domain, target_url)
-
-    return {
-        "message": "Incestflix crawler started",
-        "job_id": job_id,
-        "target": target_domain,
-    }
-
-
 @router.post("/milfnut", status_code=202)
 async def milfnut_crawler(
     background_tasks: BackgroundTasks,

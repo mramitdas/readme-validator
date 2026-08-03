@@ -7,7 +7,7 @@ from db.database import engine  # Use sync engine for simplicity (from your db.p
 async def reset_sequence(table_name: str, sequence_name: str = None):
     """
     Reset the auto-increment sequence for a table to max(id) + 1.
-    - table_name: e.g., 'incestflix'
+    - table_name: e.g., 'milfnut'
     - sequence_name: Defaults to '{table_name}_id_seq'; override if custom.
     """
     if sequence_name is None:
@@ -28,4 +28,4 @@ async def reset_sequence(table_name: str, sequence_name: str = None):
     
 # Usage: Run this in a shell or add to a route/startup
 if __name__ == "__main__":
-    asyncio.run(reset_sequence("incestflix"))  # For incestflix
+    asyncio.run(reset_sequence("milfnut"))  # For milfnut

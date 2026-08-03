@@ -1,5 +1,5 @@
 # models.py - SQLAlchemy ORM models for SwiftGrab video downloader
-# Generalized VideoLink as abstract base, with site-specific tables: incestflix & milfnut
+# Generalized VideoLink as abstract base, with site-specific tables: milfnut
 
 from sqlalchemy import Column, Integer, String, DateTime, Enum, func
 from sqlalchemy.ext.declarative import declarative_base, declared_attr

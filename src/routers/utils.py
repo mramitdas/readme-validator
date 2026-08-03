@@ -4,11 +4,9 @@ import asyncio
 from typing import Any, Dict, Optional, Tuple
 
 from src.db.database import AsyncSessionLocal, get_db  # For manual session
-from src.models.incestflix import IncestFlix
 from src.models.milfnut import MilfNut
 
 # Imports for scrapers
-from src.services.crawler.incestflix import main as incestflix_crawler
 from src.services.crawler.milfnut import collect_all_urls  # Milfnut scraper
 
 # Utils for DB
@@ -50,32 +48,7 @@ async def background_crawler(
         try:
             crawler_jobs[job_id]["status"] = "running"
 
-            if target_domain == "incestflix":
-                model = IncestFlix
-                if not target_url:
-                    meta = await get_last_meta_record_by_domain(
-                        domain=target_domain, db=db
-                    )
-                    target_url = meta.link if meta else None
-                    if not target_url:
-                        raise ValueError("No starting URL found for domain")
-
-                # Run scraper
-                loop = asyncio.get_event_loop()
-                first_url, filtered_urls, tags = await loop.run_in_executor(
-                    None, incestflix_crawler, target_url
-                )
-
-                # Shared DB ops
-                added_count, skipped_count = await shared_db_ops(
-                    db, target_domain, first_url, filtered_urls, tags, model
-                )
-
-                print(
-                    f"✅ Incestflix crawl completed for {target_url}, {len(filtered_urls)} URLs saved."
-                )
-
-            elif target_domain == "milfnut":
+            if target_domain == "milfnut":
                 model = MilfNut
                 # Get payload from job
                 payload = crawler_jobs[job_id].get("payload", {})

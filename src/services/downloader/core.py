@@ -51,6 +51,12 @@ def add_to_queue(url: str, title: str = "") -> dict:
         "completed_at": None,
         "file_path": None,
         "error": None,
+        "progress": 0.0,
+        "bytes_downloaded": 0,
+        "total_bytes": 0,
+        "speed": 0.0,
+        "eta": None,
+        "phase": "queued",
     }
     with _queue_lock:
         _download_queue.append(item)
@@ -157,6 +163,14 @@ def _worker_loop():
             time.sleep(1)
 
 
+def _update_progress(item: dict, completed: int, total: int, bytes_dl: int):
+    """Update download progress for an item."""
+    with _queue_lock:
+        item["progress"] = (completed / total * 100) if total > 0 else 0
+        item["bytes_downloaded"] = bytes_dl
+        item["phase"] = "downloading"
+
+
 def _download_worker(item: dict):
     """Download a single item using parallel HLS segment downloader."""
     try:
@@ -177,14 +191,21 @@ def _download_worker(item: dict):
         safe_title = _sanitize_filename(title) if title else f"video_{item['id'][:8]}"
         output_path = os.path.join(DOWNLOAD_DIR, f"{safe_title}.mp4")
 
-        # Download using parallel HLS segment downloader
-        file_path = download_hls_parallel(download_url, output_path)
+        # Download using parallel HLS segment downloader with progress callback
+        def progress_cb(completed, total, bytes_dl):
+            _update_progress(item, completed, total, bytes_dl)
+
+        file_path = download_hls_parallel(
+            download_url, output_path, progress_callback=progress_cb
+        )
 
         # Update item as completed
         with _queue_lock:
             item["status"] = "completed"
             item["completed_at"] = datetime.utcnow().isoformat() + "Z"
             item["file_path"] = file_path
+            item["progress"] = 100.0
+            item["phase"] = "completed"
             _active_downloads.pop(item["id"], None)
             _completed_downloads[item["id"]] = item
 
@@ -196,6 +217,7 @@ def _download_worker(item: dict):
             item["status"] = "failed"
             item["completed_at"] = datetime.utcnow().isoformat() + "Z"
             item["error"] = str(e)
+            item["phase"] = "failed"
             _active_downloads.pop(item["id"], None)
             _failed_downloads[item["id"]] = item
 

@@ -68,6 +68,18 @@ def download_hls_parallel(
     max_workers: int = PARALLEL_SEGMENTS,
     progress_callback=None,
 ) -> str:
+    """Download HLS stream in parallel and merge with ffmpeg."""
+    return _download_hls_parallel_impl(
+        m3u8_url, output_path, max_workers, progress_callback
+    )
+
+
+def _download_hls_parallel_impl(
+    m3u8_url: str,
+    output_path: str,
+    max_workers: int = PARALLEL_SEGMENTS,
+    progress_callback=None,
+) -> str:
     """
     Download an HLS stream by downloading all segments in parallel,
     then merging them into a single file using ffmpeg.

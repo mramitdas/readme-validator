@@ -36,6 +36,12 @@ def _to_response(item: dict) -> DownloadItemResponse:
         completed_at=item.get("completed_at"),
         file_path=item.get("file_path"),
         error=item.get("error"),
+        progress=item.get("progress", 0.0),
+        bytes_downloaded=item.get("bytes_downloaded", 0),
+        total_bytes=item.get("total_bytes", 0),
+        speed=item.get("speed", 0.0),
+        eta=item.get("eta"),
+        phase=item.get("phase", "queued"),
     )
 
 

@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SwiftGrab</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #0f1117;
+            color: #e4e6eb;
+            min-height: 100vh;
+        }
+        .container { max-width: 900px; margin: 0 auto; padding: 2rem 1.5rem; }
+        header {
+            display: flex; align-items: center; justify-content: space-between;
+            margin-bottom: 2rem;
+        }
+        .logo { font-size: 1.5rem; font-weight: 700; color: #fff; }
+        .logo span { color: #4f8cff; }
+        .stats { display: flex; gap: 1rem; font-size: 0.85rem; color: #8b949e; }
+        .stat { background: #161b22; padding: 0.4rem 0.8rem; border-radius: 8px; }
+        .stat b { color: #fff; }
+
+        .card {
+            background: #161b22;
+            border: 1px solid #21262d;
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+        }
+        .card h2 { font-size: 1rem; font-weight: 600; margin-bottom: 1rem; color: #fff; }
+
+        .input-group { display: flex; gap: 0.5rem; }
+        input[type="text"], textarea {
+            flex: 1;
+            background: #0d1117;
+            border: 1px solid #30363d;
+            border-radius: 8px;
+            padding: 0.7rem 1rem;
+            color: #e4e6eb;
+            font-size: 0.9rem;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        input[type="text"]:focus, textarea:focus { border-color: #4f8cff; }
+        textarea { min-height: 100px; resize: vertical; font-family: monospace; }
+
+        .btn {
+            background: #4f8cff;
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            padding: 0.7rem 1.5rem;
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s, transform 0.1s;
+            white-space: nowrap;
+        }
+        .btn:hover { background: #3d7bfd; }
+        .btn:active { transform: scale(0.98); }
+        .btn-secondary {
+            background: #21262d;
+            color: #e4e6eb;
+        }
+        .btn-secondary:hover { background: #30363d; }
+
+        .tabs { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+        .tab {
+            background: #21262d;
+            border: none;
+            color: #8b949e;
+            padding: 0.5rem 1rem;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 0.85rem;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+        .tab.active { background: #4f8cff; color: #fff; }
+        .tab:hover:not(.active) { background: #30363d; color: #e4e6eb; }
+
+        .download-item {
+            background: #0d1117;
+            border: 1px solid #21262d;
+            border-radius: 10px;
+            padding: 1rem;
+            margin-bottom: 0.75rem;
+        }
+        .item-header {
+            display: flex; align-items: center; justify-content: space-between;
+            margin-bottom: 0.5rem;
+        }
+        .item-title {
+            font-size: 0.9rem; font-weight: 500; color: #e4e6eb;
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+            max-width: 60%;
+        }
+        .item-status {
+            font-size: 0.75rem; font-weight: 600;
+            padding: 0.25rem 0.6rem; border-radius: 6px;
+            text-transform: uppercase; letter-spacing: 0.5px;
+        }
+        .status-queued { background: #21262d; color: #8b949e; }
+        .status-downloading { background: #1f3d7a; color: #4f8cff; }
+        .status-completed { background: #1a3d2e; color: #3fb950; }
+        .status-failed { background: #3d1a1a; color: #f85149; }
+
+        .progress-bar {
+            height: 6px; background: #21262d; border-radius: 3px;
+            overflow: hidden; margin-bottom: 0.5rem;
+        }
+        .progress-fill {
+            height: 100%; background: linear-gradient(90deg, #4f8cff, #6ea8ff);
+            border-radius: 3px; transition: width 0.3s ease;
+        }
+        .progress-fill.completed { background: linear-gradient(90deg, #3fb950, #56d364); }
+        .progress-fill.failed { background: linear-gradient(90deg, #f85149, #ff6b64); }
+
+        .item-meta {
+            display: flex; justify-content: space-between;
+            font-size: 0.75rem; color: #8b949e;
+        }
+        .item-meta .progress-text { color: #4f8cff; font-weight: 500; }
+        .item-meta .speed { color: #3fb950; }
+        .item-meta .error { color: #f85149; }
+
+        .empty {
+            text-align: center; padding: 2rem; color: #8b949e; font-size: 0.9rem;
+        }
+        .toast {
+            position: fixed; bottom: 2rem; right: 2rem;
+            background: #21262d; border: 1px solid #30363d;
+            border-radius: 8px; padding: 0.8rem 1.2rem;
+            font-size: 0.85rem; color: #e4e6eb;
+            opacity: 0; transform: translateY(20px);
+            transition: all 0.3s ease; z-index: 1000;
+        }
+        .toast.show { opacity: 1; transform: translateY(0); }
+        .toast.success { border-color: #3fb950; }
+        .toast.error { border-color: #f85149; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="logo">Swift<span>Grab</span></div>
+            <div class="stats">
+                <div class="stat">Active: <b id="stat-active">0</b></div>
+                <div class="stat">Queued: <b id="stat-queued">0</b></div>
+                <div class="stat">Done: <b id="stat-done">0</b></div>
+                <div class="stat">Failed: <b id="stat-failed">0</b></div>
+            </div>
+        </header>
+
+        <div class="card">
+            <h2>Add Download</h2>
+            <div class="input-group">
+                <input type="text" id="url-input" placeholder="Enter video URL (e.g., https://milfnut.com/...)" />
+                <button class="btn" onclick="addDownload()">Add</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Bulk Add</h2>
+            <textarea id="bulk-input" placeholder="Paste multiple URLs, one per line..."></textarea>
+            <div style="margin-top: 0.75rem; display: flex; gap: 0.5rem;">
+                <button class="btn" onclick="addBulk()">Add All</button>
+                <button class="btn btn-secondary" onclick="clearBulk()">Clear</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Downloads</h2>
+            <div class="tabs">
+                <button class="tab active" data-filter="all" onclick="setFilter('all')">All</button>
+                <button class="tab" data-filter="active" onclick="setFilter('active')">Active</button>
+                <button class="tab" data-filter="queued" onclick="setFilter('queued')">Queued</button>
+                <button class="tab" data-filter="completed" onclick="setFilter('completed')">Completed</button>
+                <button class="tab" data-filter="failed" onclick="setFilter('failed')">Failed</button>
+            </div>
+            <div id="downloads-list">
+                <div class="empty">No downloads yet. Add a URL to get started.</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script>
+        let currentFilter = 'all';
+        let lastData = null;
+
+        function showToast(message, type = '') {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.className = 'toast show ' + type;
+            setTimeout(() => toast.className = 'toast', 3000);
+        }
+
+        function formatBytes(bytes) {
+            if (!bytes) return '0 B';
+            const units = ['B', 'KB', 'MB', 'GB'];
+            let i = 0;
+            while (bytes >= 1024 && i < units.length - 1) { bytes /= 1024; i++; }
+            return bytes.toFixed(1) + ' ' + units[i];
+        }
+
+        function formatSpeed(speed) {
+            if (!speed) return '';
+            return formatBytes(speed) + '/s';
+        }
+
+        function getStatusClass(status) {
+            return 'status-' + status;
+        }
+
+        function getTitle(item) {
+            if (item.title) return item.title;
+            try {
+                const url = new URL(item.url);
+                return url.pathname.split('/').filter(Boolean).pop() || url.hostname;
+            } catch {
+                return item.url;
+            }
+        }
+
+        function renderItem(item) {
+            const progress = Math.round(item.progress || 0);
+            const status = item.status;
+            const progressClass = status === 'completed' ? 'completed' : status === 'failed' ? 'failed' : '';
+
+            let metaHtml = '';
+            if (status === 'downloading') {
+                metaHtml = `
+                    <span class="progress-text">${progress}%</span>
+                    <span>${formatBytes(item.bytes_downloaded)}</span>
+                    <span class="speed">${formatSpeed(item.speed)}</span>
+                `;
+            } else if (status === 'completed') {
+                metaHtml = `<span style="color: #3fb950;">✓ ${formatBytes(item.bytes_downloaded)}</span>`;
+            } else if (status === 'failed') {
+                metaHtml = `<span class="error">${item.error || 'Download failed'}</span>`;
+            } else if (status === 'queued') {
+                metaHtml = `<span>Waiting in queue...</span>`;
+            }
+
+            return `
+                <div class="download-item">
+                    <div class="item-header">
+                        <div class="item-title" title="${item.url}">${getTitle(item)}</div>
+                        <span class="item-status ${getStatusClass(status)}">${status}</span>
+                    </div>
+                    <div class="progress-bar">
+                        <div class="progress-fill ${progressClass}" style="width: ${progress}%"></div>
+                    </div>
+                    <div class="item-meta">${metaHtml}</div>
+                </div>
+            `;
+        }
+
+        function renderDownloads(data) {
+            if (!data) return;
+            lastData = data;
+
+            // Update stats
+            document.getElementById('stat-active').textContent = data.active.length;
+            document.getElementById('stat-queued').textContent = data.queued.length;
+            document.getElementById('stat-done').textContent = data.completed.length;
+            document.getElementById('stat-failed').textContent = data.failed.length;
+
+            // Build combined list
+            let items = [];
+            if (currentFilter === 'all' || currentFilter === 'active') {
+                items = items.concat(data.active.map(i => ({...i, status: 'downloading'})));
+            }
+            if (currentFilter === 'all' || currentFilter === 'queued') {
+                items = items.concat(data.queued.map(i => ({...i, status: 'queued'})));
+            }
+            if (currentFilter === 'all' || currentFilter === 'completed') {
+                items = items.concat(data.completed.map(i => ({...i, status: 'completed'})));
+            }
+            if (currentFilter === 'all' || currentFilter === 'failed') {
+                items = items.concat(data.failed.map(i => ({...i, status: 'failed'})));
+            }
+
+            const list = document.getElementById('downloads-list');
+            if (items.length === 0) {
+                list.innerHTML = '<div class="empty">No downloads in this view.</div>';
+            } else {
+                list.innerHTML = items.map(renderItem).join('');
+            }
+        }
+
+        async function fetchQueue() {
+            try {
+                const res = await fetch('/api/v1/downloader/queue');
+                const data = await res.json();
+                renderDownloads(data);
+            } catch (e) {
+                console.error('Failed to fetch queue:', e);
+            }
+        }
+
+        async function addDownload() {
+            const input = document.getElementById('url-input');
+            const url = input.value.trim();
+            if (!url) { showToast('Please enter a URL', 'error'); return; }
+
+            try {
+                const res = await fetch('/api/v1/downloader/add', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url })
+                });
+                const data = await res.json();
+                if (res.ok) {
+                    showToast('Added to download queue', 'success');
+                    input.value = '';
+                    fetchQueue();
+                } else {
+                    showToast(data.detail || 'Failed to add URL', 'error');
+                }
+            } catch (e) {
+                showToast('Network error', 'error');
+            }
+        }
+
+        async function addBulk() {
+            const input = document.getElementById('bulk-input');
+            const urls = input.value.split('\n').map(u => u.trim()).filter(Boolean);
+            if (urls.length === 0) { showToast('Please enter URLs', 'error'); return; }
+
+            try {
+                const res = await fetch('/api/v1/downloader/add-bulk', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ urls })
+                });
+                const data = await res.json();
+                if (res.ok) {
+                    showToast(`Added ${data.added_count} URLs to queue`, 'success');
+                    input.value = '';
+                    fetchQueue();
+                } else {
+                    showToast(data.detail || 'Failed to add URLs', 'error');
+                }
+            } catch (e) {
+                showToast('Network error', 'error');
+            }
+        }
+
+        function clearBulk() {
+            document.getElementById('bulk-input').value = '';
+        }
+
+        function setFilter(filter) {
+            currentFilter = filter;
+            document.querySelectorAll('.tab').forEach(t => {
+                t.classList.toggle('active', t.dataset.filter === filter);
+            });
+            if (lastData) renderDownloads(lastData);
+        }
+
+        // Enter key on URL input
+        document.getElementById('url-input').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') addDownload();
+        });
+
+        // Poll every 2 seconds
+        fetchQueue();
+        setInterval(fetchQueue, 2000);
+    </script>
+</body>
+</html>
+</content>
+<task_progress>
+- [x] Add progress tracking to downloader core
+- [x] Update HLS downloader with progress callback
+- [x] Update schemas with progress fields
+- [x] Update router to expose progress
+- [ ] Create modern minimal UI
+- [ ] Test the UI
+</task_progress>

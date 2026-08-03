@@ -5,7 +5,10 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Optional
 
+from pathlib import Path
+
 from fastapi import Depends, FastAPI
+from fastapi.responses import FileResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,6 +41,15 @@ app = FastAPI(title="SwiftGrab API", lifespan=lifespan)
 
 # Include routers
 app.include_router(router)  # Optional prefix for versioning
+
+# Serve the static UI
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+@app.get("/ui", response_class=FileResponse)
+async def serve_ui():
+    """Serve the SwiftGrab web UI."""
+    return FileResponse(STATIC_DIR / "index.html")
 
 
 # Example root endpoint

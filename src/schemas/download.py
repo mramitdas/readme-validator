@@ -25,6 +25,12 @@ class DownloadItemResponse(BaseModel):
     completed_at: Optional[str] = None
     file_path: Optional[str] = None
     error: Optional[str] = None
+    progress: float = 0.0
+    bytes_downloaded: int = 0
+    total_bytes: int = 0
+    speed: float = 0.0
+    eta: Optional[str] = None
+    phase: str = "queued"
 
 
 class AddDownloadResponse(BaseModel):

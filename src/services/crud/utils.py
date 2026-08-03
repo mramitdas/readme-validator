@@ -1,24 +1,15 @@
 # utils/meta.py - Async utility for Meta model queries
 
+from math import ceil
 from typing import List, Optional, Tuple
 
 from fastapi import Depends
-from sqlalchemy import (
-    Column,
-    DateTime,
-    Enum,
-    Integer,
-    String,
-    create_engine,
-    select,
-    update,
-)
+from sqlalchemy import select, func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.database import get_db
-from src.models.base import StatusEnum
-from src.models.base import VideoLinkBase
+from src.models.base import StatusEnum, VideoLinkBase
 from src.models.utils import Meta
 
 
@@ -97,3 +88,39 @@ async def insert_data(
         f"✅ Inserted {added_count} new URLs into {model.__tablename__} (skipped {skipped_count} duplicates)."
     )
     return added_count, skipped_count
+
+
+async def fetch_links_from_db(
+    model: type[VideoLinkBase],
+    page: int = 1,
+    limit: int = 50,
+    db: AsyncSession = None,
+):
+    """
+    Generic async pagination: works for any model that inherits from VideoLinkBase.
+    """
+    # ✅ Count
+    total_stmt = (
+        select(func.count())
+        .select_from(model)
+        .where(model.status == StatusEnum.Pending)
+    )
+    total_count = (await db.execute(total_stmt)).scalar()
+    total_pages = ceil(total_count / limit) if total_count else 1
+
+    offset = (page - 1) * limit
+
+    # ✅ Select id and link columns from the model
+    stmt = (
+        select(model.id, model.link)
+        .where(model.status == StatusEnum.Pending)
+        .order_by(model.id)
+        .offset(offset)
+        .limit(limit)
+    )
+
+    result = (await db.execute(stmt)).all()
+
+    print(f"📥 Fetched {len(result)} links (Page {page}/{total_pages})")
+
+    return result, total_pages

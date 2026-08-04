@@ -83,6 +83,7 @@ function TasksPage() {
           />
           <input
             type="search"
+            name="task-search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search title or URL"

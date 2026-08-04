@@ -45,6 +45,7 @@ export function CrawlerCard({ onStart, isPending, job, jobId }: CrawlerCardProps
       </CardHeader>
       <CardContent className="space-y-3">
         <Input
+          name="crawl-url"
           value={url}
           onChange={(event) => setUrl(event.target.value)}
           onKeyDown={(event) => {

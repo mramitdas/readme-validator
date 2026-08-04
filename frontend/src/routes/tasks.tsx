@@ -6,7 +6,7 @@ import { ConnectionBanner } from "@/components/swiftgrab/ConnectionBanner";
 import { useQueue } from "@/hooks/use-queue";
 import { API_BASE_URL, type DownloadItem, type DownloadStatus } from "@/lib/api";
 import { formatProgress } from "@/lib/format";
-import { downloadStatusMeta, statusBarTone } from "@/lib/status";
+import { downloadStatusMeta, humanizeStatus, statusBarTone } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/tasks")({ component: TasksPage });
@@ -57,10 +57,10 @@ function TasksPage() {
     return matchesQuery && matchesStatus;
   });
 
+  const sortKey = (item: DownloadItem) =>
+    item.status === "completed" ? 100 : (item.progress ?? 0);
   const sorted = [...filtered].sort((a, b) =>
-    sort === "progress"
-      ? (b.progress ?? 0) - (a.progress ?? 0)
-      : STATUS_ORDER[a.status] - STATUS_ORDER[b.status],
+    sort === "progress" ? sortKey(b) - sortKey(a) : STATUS_ORDER[a.status] - STATUS_ORDER[b.status],
   );
 
   return (
@@ -86,6 +86,7 @@ function TasksPage() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search title or URL"
+            aria-label="Search tasks"
             className="h-9 w-full rounded-lg border border-input bg-card pl-9 pr-3 text-sm placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
           />
         </div>
@@ -96,6 +97,7 @@ function TasksPage() {
               key={mode}
               type="button"
               onClick={() => setSort(mode)}
+              aria-pressed={sort === mode}
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium capitalize transition-colors",
                 sort === mode
@@ -116,6 +118,7 @@ function TasksPage() {
             key={value}
             type="button"
             onClick={() => setStatus(value)}
+            aria-pressed={status === value}
             className={cn(
               "flex-1 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
               status === value
@@ -171,7 +174,9 @@ function TaskRow({ item }: { item: DownloadItem }) {
         <span className="min-w-0 flex-1 truncate text-sm font-medium">
           {item.title || item.url}
         </span>
-        <span className={cn("shrink-0 font-mono text-[11px]", meta.className)}>{meta.label}</span>
+        <span className={cn("shrink-0 font-mono text-[11px]", meta.className)}>
+          {humanizeStatus(item.status)}
+        </span>
       </div>
       <div className="mt-0.5 flex items-center gap-2 pl-4">
         <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{item.url}</p>

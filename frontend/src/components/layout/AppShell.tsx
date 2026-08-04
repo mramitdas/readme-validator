@@ -25,15 +25,17 @@ interface AppShellProps {
 
 export function AppShell({ title, subtitle, actions, children }: AppShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const pathname = useRouterState((s) => s.location.pathname);
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   const navRefs = useRef<(HTMLAnchorElement | null)[]>([]);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement
+        e.target instanceof HTMLSelectElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
       )
         return;
       const key = parseInt(e.key);
@@ -49,12 +51,18 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
   const isActive = (item: NavItem) => {
     if (item.exact) return pathname === item.to;
     if (item.to === "/") return pathname === "/";
-    return pathname.startsWith(item.to);
+    return pathname === item.to || pathname.startsWith(item.to + "/");
   };
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex flex-1 overflow-hidden">
+        <a
+          href="#main-content"
+          className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:left-2 focus-visible:top-2 focus-visible:z-50 focus-visible:rounded-lg focus-visible:bg-background focus-visible:px-4 focus-visible:py-2 focus-visible:text-sm focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          Skip to content
+        </a>
         <aside
           aria-label="Sidebar"
           className="hidden w-[220px] shrink-0 flex-col border-r border-border bg-sidebar md:flex"
@@ -106,13 +114,6 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
             })}
           </nav>
         </aside>
-
-        <a
-          href="#main-content"
-          className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:left-2 focus-visible:top-2 focus-visible:z-50 focus-visible:rounded-lg focus-visible:bg-background focus-visible:px-4 focus-visible:py-2 focus-visible:text-sm focus-visible:ring-2 focus-visible:ring-primary"
-        >
-          Skip to content
-        </a>
 
         <main className="min-w-0 flex-1 overflow-y-auto">
           <div className="sticky top-0 z-10 flex flex-wrap items-end justify-between gap-4 border-b border-border bg-background/80 px-6 py-5 backdrop-blur-sm">

@@ -46,7 +46,9 @@ export function DownloadList({ queue }: { queue: QueueResponse | undefined }) {
         <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border py-14 text-center">
           <Inbox className="size-6 text-muted-foreground" />
           <p className="text-sm text-muted-foreground">
-            {filter === "all" ? "No downloads yet. Add a URL to get started." : `No ${filter} downloads.`}
+            {filter === "all"
+              ? "No downloads yet. Add a URL to get started."
+              : `No ${filter} downloads.`}
           </p>
         </div>
       ) : (

@@ -4,13 +4,13 @@ export type Theme = "dark" | "light";
 
 const STORAGE_KEY = "swiftgrab-theme";
 
-function getInitialTheme(): Theme {
-  const saved = localStorage.getItem(STORAGE_KEY);
-  return saved === "light" ? "light" : "dark";
-}
-
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(getInitialTheme);
+  const [theme, setTheme] = useState<Theme>("dark");
+
+  useEffect(() => {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved === "light" || saved === "dark") setTheme(saved);
+  }, []);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");

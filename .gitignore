@@ -392,3 +392,7 @@ frontend/.vinxi/
 frontend/.lovable/
 frontend/.env
 frontend/.DS_Store
+
+# Frontend source: un-ignore src/lib
+# (root VirtualEnv [Ll]ib rule at line 353 over-matches frontend path)
+!frontend/src/lib/

@@ -35,7 +35,8 @@ export function ActiveTasksRail() {
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}
-          aria-label={open ? "Collapse" : "Expand"}
+          aria-expanded={open}
+          aria-label={open ? "Collapse active downloads" : "Expand active downloads"}
           className={cn(
             "grid place-items-center text-muted-foreground hover:bg-muted active:scale-95",
             open ? "h-7 w-7 rounded-md" : "h-11 w-11",
@@ -58,7 +59,7 @@ export function ActiveTasksRail() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="flex-1 space-y-3 overflow-y-auto p-3"
+            className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3"
           >
             {items.length === 0 && (
               <p className="p-3 text-xs text-subtle-foreground">Nothing running right now.</p>
@@ -79,7 +80,7 @@ export function ActiveTasksRail() {
                         {item.title || item.url}
                       </span>
                       <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-medium text-primary">
-                        {item.status === "queued" ? "Queued" : "Running"}
+                        {item.status === "downloading" ? "Running" : "Queued"}
                       </span>
                     </div>
                     <p className="mt-1.5 truncate text-[11px] text-subtle-foreground">{item.url}</p>

@@ -12,6 +12,7 @@ from src.core.config import get_active_download_limit, get_download_dir
 from src.services.downloader.hls import (
     DownloadCancelled,
     download_hls_parallel,
+    probe_stream_size,
 )
 from src.services.downloader.milfnut import extract_download_url
 
@@ -209,6 +210,9 @@ def _update_progress(item: dict, completed: int, total: int, bytes_dl: int):
                 item["eta"] = format_eta(remaining / speed_bps)
             else:
                 item["eta"] = None
+            # Progress % against the known total size when available.
+            if total_bytes > 0:
+                item["progress"] = (bytes_dl / total_bytes * 100) if bytes_dl > 0 else 0
 
 
 def _download_worker(item: dict):
@@ -231,10 +235,24 @@ def _download_worker(item: dict):
         # Mark download as started for speed/ETA computation
         with _queue_lock:
             item["_start_ts"] = time.monotonic()
+            item["phase"] = "measuring"
+
+        # Pre-flight size probe: fetch total size + segment count so the UI can
+        # show size/ETA before the download begins.
+        with _queue_lock:
+            item["total_bytes"] = 0
+        total_bytes, _seg_count = probe_stream_size(
+            download_url, cancel_event=controls["cancel"]
+        )
 
         # Sanitize title for filename
         safe_title = _sanitize_filename(title) if title else f"video_{item['id'][:8]}"
         output_path = os.path.join(get_download_dir(), f"{safe_title}.mp4")
+
+        # Report the measured size and switch to downloading.
+        with _queue_lock:
+            item["total_bytes"] = total_bytes
+            item["phase"] = "downloading"
 
         # Download using parallel HLS segment downloader with progress callback
         def progress_cb(completed, total, bytes_dl):

@@ -51,6 +51,63 @@ def resolve_segment_url(m3u8_url: str, segment: str) -> str:
     return urllib.parse.urljoin(base, segment)
 
 
+def probe_stream_size(
+    m3u8_url: str,
+    max_workers: Optional[int] = None,
+    cancel_event: Optional[threading.Event] = None,
+) -> Tuple[int, int]:
+    """
+    Pre-flight size probe: fetch the playlist, HEAD every segment in parallel,
+    and sum Content-Length. Used to show total size + ETA before downloading.
+
+    Returns (total_bytes, segment_count). Falls back to an estimate
+    (segment_count * first segment size) when HEAD reports no length.
+    """
+    max_workers = max_workers or get_parallel_segments()
+
+    resp = requests.get(m3u8_url, headers=_headers(), timeout=get_request_timeout())
+    resp.raise_for_status()
+    segments = parse_m3u8(resp.text)
+    if not segments:
+        raise ValueError(f"No segments found in m3u8 playlist: {m3u8_url}")
+
+    seg_urls = [resolve_segment_url(m3u8_url, s) for s in segments]
+
+    def head_size(seg_url: str) -> Optional[int]:
+        try:
+            head = requests.head(
+                seg_url, headers=_headers(), timeout=get_request_timeout()
+            )
+            head.raise_for_status()
+            return int(head.headers.get("Content-Length") or 0) or None
+        except Exception:
+            return None
+
+    sizes: List[Optional[int]] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = [executor.submit(head_size, u) for u in seg_urls]
+        for future in concurrent.futures.as_completed(futures):
+            if cancel_event is not None and cancel_event.is_set():
+                raise DownloadCancelled()
+            sizes.append(future.result())
+
+    known = [s for s in sizes if s is not None and s > 0]
+    if known:
+        total = sum(known)
+        # Approximate the length of any segments that refused to report a size
+        # using the average of known sizes.
+        avg = total / len(known)
+        total += avg * (len(sizes) - len(known))
+        return int(total), len(sizes)
+
+    # Fallback estimate: count * first segment size.
+    first = sizes[0] if sizes else None
+    if first:
+        return first * len(sizes), len(sizes)
+
+    return 0, len(sizes)
+
+
 def download_segment(
     seg_url: str,
     output_path: str,

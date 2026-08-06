@@ -180,6 +180,7 @@ function TaskRow({ item }: { item: DownloadItem }) {
     item.status === "downloading" || item.status === "queued" || item.status === "paused";
   const progress = item.status === "completed" ? 100 : formatProgress(item.progress);
   const showSpeed = item.status === "downloading" && (item.speed ?? 0) > 0;
+  const measuring = item.status === "downloading" && item.phase === "measuring";
 
   return (
     <li className="px-4 py-3">
@@ -195,8 +196,11 @@ function TaskRow({ item }: { item: DownloadItem }) {
       </div>
       <div className="mt-0.5 flex items-center gap-2 pl-4">
         <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{item.url}</p>
-        {showProgress && (
+        {showProgress && !measuring && (
           <span className="shrink-0 font-mono text-[10px] text-subtle-foreground">{progress}%</span>
+        )}
+        {measuring && (
+          <span className="shrink-0 font-mono text-[10px] text-info">measuring size…</span>
         )}
       </div>
       {showProgress && (
@@ -210,7 +214,7 @@ function TaskRow({ item }: { item: DownloadItem }) {
           />
         </div>
       )}
-      {(showSpeed || item.total_bytes || item.eta) && (
+      {(showSpeed || item.total_bytes || item.eta) && !measuring && (
         <div className="ml-4 mt-1.5 flex items-center gap-3 pl-0 font-mono text-[10px] text-subtle-foreground">
           {item.total_bytes ? <span>{formatBytes(item.total_bytes)}</span> : null}
           {showSpeed ? <span>{formatSpeed(item.speed)}</span> : null}

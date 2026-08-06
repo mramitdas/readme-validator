@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { ArrowUpDown, Search } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { ConnectionBanner } from "@/components/swiftgrab/ConnectionBanner";
+import { TaskControls } from "@/components/swiftgrab/TaskControls";
 import { useQueue } from "@/hooks/use-queue";
 import { getApiBaseUrl, type DownloadItem, type DownloadStatus } from "@/lib/api";
 import { formatBytes, formatEta, formatProgress, formatSpeed } from "@/lib/format";
@@ -44,6 +45,7 @@ function TasksPage() {
     ...(queue.data?.queued ?? []),
     ...(queue.data?.completed ?? []),
     ...(queue.data?.failed ?? []),
+    ...(queue.data?.stopped ?? []),
   ];
 
   const countByStatus: Record<StatusFilter, number> = {
@@ -189,6 +191,7 @@ function TaskRow({ item }: { item: DownloadItem }) {
         <span className={cn("shrink-0 font-mono text-[11px]", meta.className)}>
           {humanizeStatus(item.status)}
         </span>
+        <TaskControls item={item} />
       </div>
       <div className="mt-0.5 flex items-center gap-2 pl-4">
         <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{item.url}</p>

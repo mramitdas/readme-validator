@@ -50,6 +50,7 @@ export interface QueueResponse {
   active: DownloadItem[];
   completed: DownloadItem[];
   failed: DownloadItem[];
+  stopped: DownloadItem[];
   active_limit?: number;
 }
 
@@ -122,6 +123,18 @@ export function addBulkDownloads(urls: string[]) {
     "/api/v1/downloader/add-bulk",
     { method: "POST", body: JSON.stringify({ urls }) },
   );
+}
+
+export function pauseDownload(id: string) {
+  return request<DownloadItem>(`/api/v1/downloader/${id}/pause`, { method: "POST" });
+}
+
+export function resumeDownload(id: string) {
+  return request<DownloadItem>(`/api/v1/downloader/${id}/resume`, { method: "POST" });
+}
+
+export function stopDownload(id: string) {
+  return request<DownloadItem>(`/api/v1/downloader/${id}/stop`, { method: "POST" });
 }
 
 export function startCrawl(input: { url: string; max_pages?: number; max_urls?: number }) {

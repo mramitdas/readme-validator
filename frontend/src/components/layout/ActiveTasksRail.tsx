@@ -80,7 +80,11 @@ export function ActiveTasksRail() {
                         {item.title || item.url}
                       </span>
                       <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-medium text-primary">
-                        {item.status === "downloading" ? "Running" : "Queued"}
+                        {item.status === "downloading"
+                          ? "Running"
+                          : item.status === "paused"
+                            ? "Paused"
+                            : "Queued"}
                       </span>
                     </div>
                     <p className="mt-1.5 truncate text-[11px] text-subtle-foreground">{item.url}</p>

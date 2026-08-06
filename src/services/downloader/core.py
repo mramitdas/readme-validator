@@ -9,7 +9,10 @@ from datetime import datetime
 from typing import Dict, List, Optional
 
 from src.core.config import get_active_download_limit, get_download_dir
-from src.services.downloader.hls import download_hls_parallel
+from src.services.downloader.hls import (
+    DownloadCancelled,
+    download_hls_parallel,
+)
 from src.services.downloader.milfnut import extract_download_url
 
 # In-memory download queue (FCFS)
@@ -17,13 +20,27 @@ _download_queue: List[dict] = []
 _active_downloads: Dict[str, dict] = {}
 _completed_downloads: Dict[str, dict] = {}
 _failed_downloads: Dict[str, dict] = {}
+_stopped_downloads: Dict[str, dict] = {}
 
 # Threading lock for queue operations
 _queue_lock = threading.Lock()
 
+# Per-download control events: id -> {"pause": Event, "cancel": Event}
+_controls: Dict[str, Dict[str, threading.Event]] = {}
+
 # Worker thread
 _worker_thread: Optional[threading.Thread] = None
 _worker_running = False
+
+
+def _get_controls(download_id: str) -> Dict[str, threading.Event]:
+    """Get (or lazily create) the pause/cancel events for a download."""
+    with _queue_lock:
+        controls = _controls.get(download_id)
+        if controls is None:
+            controls = {"pause": threading.Event(), "cancel": threading.Event()}
+            _controls[download_id] = controls
+        return controls
 
 
 def _sanitize_filename(name: str) -> str:
@@ -96,14 +113,21 @@ def get_failed_downloads() -> List[dict]:
         return list(_failed_downloads.values())
 
 
+def get_stopped_downloads() -> List[dict]:
+    """Get stopped downloads."""
+    with _queue_lock:
+        return list(_stopped_downloads.values())
+
+
 def get_all_downloads() -> List[dict]:
-    """Get all downloads (queued, active, completed, failed)."""
+    """Get all downloads (queued, active, completed, failed, stopped)."""
     with _queue_lock:
         return (
             list(_download_queue)
             + list(_active_downloads.values())
             + list(_completed_downloads.values())
             + list(_failed_downloads.values())
+            + list(_stopped_downloads.values())
         )
 
 
@@ -120,6 +144,9 @@ def get_download(download_id: str) -> Optional[dict]:
             if item["id"] == download_id:
                 return item
         for item in _failed_downloads.values():
+            if item["id"] == download_id:
+                return item
+        for item in _stopped_downloads.values():
             if item["id"] == download_id:
                 return item
     return None
@@ -186,6 +213,7 @@ def _update_progress(item: dict, completed: int, total: int, bytes_dl: int):
 
 def _download_worker(item: dict):
     """Download a single item using parallel HLS segment downloader."""
+    controls = _get_controls(item["id"])
     try:
         # Extract the actual download URL if it's a milfnut page
         download_url = item["url"]
@@ -213,7 +241,11 @@ def _download_worker(item: dict):
             _update_progress(item, completed, total, bytes_dl)
 
         file_path = download_hls_parallel(
-            download_url, output_path, progress_callback=progress_cb
+            download_url,
+            output_path,
+            progress_callback=progress_cb,
+            cancel_event=controls["cancel"],
+            pause_event=controls["pause"],
         )
 
         # Update item as completed
@@ -223,10 +255,27 @@ def _download_worker(item: dict):
             item["file_path"] = file_path
             item["progress"] = 100.0
             item["phase"] = "completed"
+            item["speed"] = 0.0
+            item["eta"] = None
             _active_downloads.pop(item["id"], None)
             _completed_downloads[item["id"]] = item
+            _controls.pop(item["id"], None)
 
         print(f"✅ Downloaded: {title} -> {file_path}")
+
+    except DownloadCancelled:
+        # User requested stop; temp files already cleaned by hls module.
+        with _queue_lock:
+            item["status"] = "stopped"
+            item["completed_at"] = datetime.utcnow().isoformat() + "Z"
+            item["error"] = "Stopped by user"
+            item["phase"] = "stopped"
+            item["speed"] = 0.0
+            item["eta"] = None
+            _active_downloads.pop(item["id"], None)
+            _stopped_downloads[item["id"]] = item
+            _controls.pop(item["id"], None)
+        print(f"⏹️ Stopped: {item['url']}")
 
     except Exception as e:
         # Update item as failed
@@ -235,8 +284,11 @@ def _download_worker(item: dict):
             item["completed_at"] = datetime.utcnow().isoformat() + "Z"
             item["error"] = str(e)
             item["phase"] = "failed"
+            item["speed"] = 0.0
+            item["eta"] = None
             _active_downloads.pop(item["id"], None)
             _failed_downloads[item["id"]] = item
+            _controls.pop(item["id"], None)
 
         print(f"❌ Download failed: {item['url']} - {e}")
 
@@ -245,6 +297,116 @@ def stop_worker():
     """Stop the worker thread."""
     global _worker_running
     _worker_running = False
+
+
+def pause_download(download_id: str) -> Optional[dict]:
+    """Pause an actively downloading item in place. No-op elsewhere."""
+    with _queue_lock:
+        item = _active_downloads.get(download_id)
+        if item is None:
+            return None
+        controls = _controls.get(download_id)
+        if controls:
+            controls["pause"].set()
+        item["status"] = "paused"
+        item["phase"] = "paused"
+        return dict(item)
+
+
+def resume_download(download_id: str) -> Optional[dict]:
+    """
+    Resume a paused download, or restart a stopped/failed one from scratch.
+    Queued/completed items are returned unchanged.
+    """
+    with _queue_lock:
+        # Resuming a paused item: clear the pause event in place.
+        item = _active_downloads.get(download_id)
+        if item is not None and item.get("status") == "paused":
+            controls = _controls.get(download_id)
+            if controls:
+                controls["pause"].clear()
+            item["status"] = "downloading"
+            item["phase"] = "downloading"
+            item["started_at"] = datetime.utcnow().isoformat() + "Z"
+            item["_start_ts"] = time.monotonic()
+            item.pop("error", None)
+            return dict(item)
+
+        # Restart a stopped/failed download from scratch.
+        item = _stopped_downloads.pop(download_id, None) or _failed_downloads.pop(
+            download_id, None
+        )
+        if item is None:
+            return get_download(download_id)
+
+        item["status"] = "queued"
+        item["phase"] = "queued"
+        item["progress"] = 0.0
+        item["bytes_downloaded"] = 0
+        item["speed"] = 0.0
+        item["eta"] = None
+        item["error"] = None
+        item["_start_ts"] = None
+        item["started_at"] = None
+        item["completed_at"] = None
+        # Reset controls for the fresh run.
+        controls = _controls.setdefault(
+            download_id, {"pause": threading.Event(), "cancel": threading.Event()}
+        )
+        controls["pause"].clear()
+        controls["cancel"].clear()
+        _download_queue.append(item)
+        _copy = dict(item)
+
+    _ensure_worker()
+    return _copy
+
+
+def stop_download(download_id: str) -> Optional[dict]:
+    """
+    Stop a download: cancel in-progress transfers, clean temp files,
+    and move the item to the stopped bucket.
+    """
+    with _queue_lock:
+        # Case 1: still queued (not started yet) -> remove from queue.
+        for i, item in enumerate(_download_queue):
+            if item["id"] == download_id:
+                item = _download_queue.pop(i)
+                item["status"] = "stopped"
+                item["phase"] = "stopped"
+                item["completed_at"] = datetime.utcnow().isoformat() + "Z"
+                item["error"] = "Stopped by user"
+                _controls.pop(download_id, None)
+                _stopped_downloads[download_id] = item
+                return dict(item)
+
+        # Case 2: paused in active -> move straight to stopped.
+        item = _active_downloads.get(download_id)
+        if item is not None and item.get("status") == "paused":
+            controls = _controls.get(download_id)
+            if controls:
+                controls["cancel"].set()
+            del _active_downloads[download_id]
+            item["status"] = "stopped"
+            item["phase"] = "stopped"
+            item["completed_at"] = datetime.utcnow().isoformat() + "Z"
+            item["error"] = "Stopped by user"
+            item["speed"] = 0.0
+            item["eta"] = None
+            _controls.pop(download_id, None)
+            _stopped_downloads[download_id] = item
+            return dict(item)
+
+        # Case 3: actively downloading -> set cancel; worker finalizes.
+        item = _active_downloads.get(download_id)
+        if item is not None:
+            controls = _controls.get(download_id)
+            if controls:
+                controls["cancel"].set()
+            return dict(item)
+
+    # Case 4: not found anywhere meaningful.
+    return get_download(download_id)
 
 
 def format_eta(seconds: Optional[float]) -> str:

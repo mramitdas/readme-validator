@@ -49,4 +49,5 @@ class QueueResponse(BaseModel):
     active: List[DownloadItemResponse]
     completed: List[DownloadItemResponse]
     failed: List[DownloadItemResponse]
+    stopped: List[DownloadItemResponse] = []
     active_limit: int

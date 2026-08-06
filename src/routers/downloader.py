@@ -19,6 +19,10 @@ from src.services.downloader.core import (
     get_download,
     get_failed_downloads,
     get_queue,
+    get_stopped_downloads,
+    pause_download,
+    resume_download,
+    stop_download,
 )
 
 router = APIRouter(prefix="/downloader", tags=["downloader"])
@@ -91,8 +95,53 @@ async def get_download_queue():
         active=[_to_response(item) for item in get_active_downloads()],
         completed=[_to_response(item) for item in get_completed_downloads()],
         failed=[_to_response(item) for item in get_failed_downloads()],
+        stopped=[_to_response(item) for item in get_stopped_downloads()],
         active_limit=get_active_download_limit(),
     )
+
+
+def _require_item(download_id: str) -> dict:
+    """Return the download item or raise 404."""
+    item = get_download(download_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Download ID not found")
+    return item
+
+
+@router.post("/{download_id}/pause", response_model=DownloadItemResponse, status_code=200)
+async def pause_download_endpoint(
+    download_id: str = Path(..., description="Download ID to pause")
+):
+    """Pause an actively downloading item in place."""
+    _require_item(download_id)
+    item = pause_download(download_id)
+    if item is None:
+        raise HTTPException(status_code=409, detail="Download is not active")
+    return _to_response(item)
+
+
+@router.post("/{download_id}/resume", response_model=DownloadItemResponse, status_code=200)
+async def resume_download_endpoint(
+    download_id: str = Path(..., description="Download ID to resume")
+):
+    """Resume a paused download, or restart a stopped/failed one."""
+    _require_item(download_id)
+    item = resume_download(download_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Download ID not found")
+    return _to_response(item)
+
+
+@router.post("/{download_id}/stop", response_model=DownloadItemResponse, status_code=200)
+async def stop_download_endpoint(
+    download_id: str = Path(..., description="Download ID to stop")
+):
+    """Stop a download, clean temp files, and move it to the stopped bucket."""
+    _require_item(download_id)
+    item = stop_download(download_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Download ID not found")
+    return _to_response(item)
 
 
 @router.get("/status/{download_id}", response_model=DownloadItemResponse, status_code=200)

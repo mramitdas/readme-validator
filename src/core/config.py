@@ -41,30 +41,35 @@ SETTINGS: Dict[str, Dict[str, Any]] = {
     },
     "ACTIVE_DOWNLOAD_LIMIT": {
         "type": "int",
+        "min": 1,
         "requires_restart": False,
         "default": os.getenv("ACTIVE_DOWNLOAD_LIMIT", "2"),
         "label": "Active download limit",
     },
     "PARALLEL_SEGMENTS": {
         "type": "int",
+        "min": 1,
         "requires_restart": False,
         "default": os.getenv("PARALLEL_SEGMENTS", "16"),
         "label": "Parallel segments",
     },
     "CRAWLER_MAX_PAGES": {
         "type": "int",
+        "min": 1,
         "requires_restart": False,
         "default": os.getenv("CRAWLER_MAX_PAGES", "10"),
         "label": "Crawler max pages",
     },
     "CRAWLER_MAX_URLS": {
         "type": "int",
+        "min": 1,
         "requires_restart": False,
         "default": os.getenv("CRAWLER_MAX_URLS", "100"),
         "label": "Crawler max URLs",
     },
     "REQUEST_TIMEOUT": {
         "type": "int",
+        "min": 1,
         "requires_restart": False,
         "default": os.getenv("REQUEST_TIMEOUT", "15"),
         "label": "Request timeout (s)",
@@ -134,8 +139,15 @@ def validate_setting(key: str, value: str) -> bool:
         return False
     if meta["type"] == "int":
         try:
-            int(value)
+            parsed = int(value)
         except (TypeError, ValueError):
+            return False
+        minimum = meta.get("min")
+        if minimum is not None and parsed < minimum:
+            return False
+    elif meta["type"] == "str":
+        # Non-empty strings for keys that drive filesystem/URL paths.
+        if not str(value).strip():
             return False
     return True
 

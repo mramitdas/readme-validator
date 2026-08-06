@@ -241,27 +241,27 @@ def _download_worker(item: dict):
         # Create download directory
         os.makedirs(get_download_dir(), exist_ok=True)
 
-        # Mark download as started for speed/ETA computation
-        with _queue_lock:
-            item["_start_ts"] = time.monotonic()
-            item["phase"] = "measuring"
-
         # Pre-flight size probe: fetch total size + segment count so the UI can
         # show size/ETA before the download begins.
         with _queue_lock:
+            item["phase"] = "measuring"
             item["total_bytes"] = 0
         total_bytes, _seg_count = probe_stream_size(
-            download_url, cancel_event=controls["cancel"]
+            download_url,
+            cancel_event=controls["cancel"],
+            pause_event=controls["pause"],
         )
 
         # Sanitize title for filename
         safe_title = _sanitize_filename(title) if title else f"video_{item['id'][:8]}"
         output_path = os.path.join(get_download_dir(), f"{safe_title}.mp4")
 
-        # Report the measured size and switch to downloading.
+        # Report the measured size, start the speed/ETA clock (after the probe),
+        # and switch to downloading.
         with _queue_lock:
             item["total_bytes"] = total_bytes
             item["phase"] = "downloading"
+            item["_start_ts"] = time.monotonic()
 
         # Download using parallel HLS segment downloader with progress callback
         def progress_cb(completed, total, bytes_dl):
@@ -373,7 +373,12 @@ def resume_download(download_id: str) -> Optional[dict]:
             or _completed_downloads.pop(download_id, None)
         )
         if item is None:
-            return get_download(download_id)
+            # Not in a restartable bucket — return whatever exists (in-flight
+            # downloading, queued, or unknown) without re-acquiring the lock.
+            for candidate in list(_download_queue) + list(_active_downloads.values()):
+                if candidate["id"] == download_id:
+                    return dict(candidate)
+            return None
 
         item["status"] = "queued"
         item["phase"] = "queued"
@@ -444,7 +449,10 @@ def stop_download(download_id: str) -> Optional[dict]:
             return dict(item)
 
     # Case 4: not found anywhere meaningful.
-    return get_download(download_id)
+    for candidate in list(_download_queue) + list(_active_downloads.values()):
+        if candidate["id"] == download_id:
+            return dict(candidate)
+    return None
 
 
 def format_eta(seconds: Optional[float]) -> str:

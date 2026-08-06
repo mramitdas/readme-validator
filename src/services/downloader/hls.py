@@ -55,6 +55,7 @@ def probe_stream_size(
     m3u8_url: str,
     max_workers: Optional[int] = None,
     cancel_event: Optional[threading.Event] = None,
+    pause_event: Optional[threading.Event] = None,
 ) -> Tuple[int, int]:
     """
     Pre-flight size probe: fetch the playlist, HEAD every segment in parallel,
@@ -62,6 +63,8 @@ def probe_stream_size(
 
     Returns (total_bytes, segment_count). Falls back to an estimate
     (segment_count * first segment size) when HEAD reports no length.
+
+    Honors cancel_event (abort) and pause_event (wait between HEAD batches).
     """
     max_workers = max_workers or get_parallel_segments()
 
@@ -94,6 +97,11 @@ def probe_stream_size(
             for future in concurrent.futures.as_completed(futures):
                 if cancel_event is not None and cancel_event.is_set():
                     raise DownloadCancelled()
+                # Cooperative pause between HEAD results.
+                while pause_event is not None and pause_event.is_set():
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise DownloadCancelled()
+                    time.sleep(0.2)
                 sizes.append(future.result())
     except DownloadCancelled:
         raise
@@ -280,7 +288,42 @@ def _download_hls_parallel_impl(
             for seg_path in seg_paths:
                 f.write(f"file '{seg_path}'\n")
 
-        # Run ffmpeg to merge
+        # Run ffmpeg to merge. ffmpeg can take a while, so run it in a thread
+        # and kill the subprocess if cancel is requested mid-merge.
+        proc_holder = {}
+
+        def run_ffmpeg(cmd: List[str]) -> subprocess.CompletedProcess:
+            proc = subprocess.Popen(
+                cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+            )
+            proc_holder["proc"] = proc
+            try:
+                out, err = proc.communicate(timeout=600)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                out, err = proc.communicate()
+                raise RuntimeError("ffmpeg merge timed out")
+            return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
+
+        def merge_with_cancel(cmd: List[str]) -> Optional[subprocess.CompletedProcess]:
+            """Run ffmpeg, polling cancel_event; kill the subprocess on cancel."""
+            proc_holder.clear()
+            executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+            try:
+                future = executor.submit(run_ffmpeg, cmd)
+                while True:
+                    if cancel_event is not None and cancel_event.is_set():
+                        proc = proc_holder.get("proc")
+                        if proc is not None:
+                            proc.kill()
+                        future.cancel()
+                        return None
+                    if future.done():
+                        return future.result()
+                    time.sleep(0.2)
+            finally:
+                executor.shutdown(wait=False)
+
         cmd = [
             "ffmpeg",
             "-y",
@@ -291,9 +334,9 @@ def _download_hls_parallel_impl(
             output_path,
         ]
 
-        result = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=600
-        )
+        result = merge_with_cancel(cmd)
+        if result is None:
+            raise DownloadCancelled()
 
         if result.returncode != 0:
             # Try with re-encode as fallback
@@ -308,7 +351,9 @@ def _download_hls_parallel_impl(
                 "-c:a", "aac",
                 output_path,
             ]
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+            result = merge_with_cancel(cmd)
+            if result is None:
+                raise DownloadCancelled()
             if result.returncode != 0:
                 raise RuntimeError(f"ffmpeg merge failed: {result.stderr[-500:]}")
 

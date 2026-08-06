@@ -5,6 +5,8 @@ export const downloadStatusMeta: Record<DownloadStatus, { label: string; classNa
   queued: { label: "Queued", className: "text-warning" },
   completed: { label: "Completed", className: "text-success" },
   failed: { label: "Failed", className: "text-destructive" },
+  paused: { label: "Paused", className: "text-info" },
+  stopped: { label: "Stopped", className: "text-subtle-foreground" },
 };
 
 export const statusBarTone: Record<DownloadStatus, string> = {
@@ -12,6 +14,8 @@ export const statusBarTone: Record<DownloadStatus, string> = {
   queued: "bg-warning",
   completed: "bg-success",
   failed: "bg-destructive",
+  paused: "bg-info",
+  stopped: "bg-muted-foreground",
 };
 
 export function humanizeStatus(status: DownloadStatus): string {

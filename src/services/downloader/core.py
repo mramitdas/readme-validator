@@ -170,6 +170,19 @@ def _update_progress(item: dict, completed: int, total: int, bytes_dl: int):
         item["bytes_downloaded"] = bytes_dl
         item["phase"] = "downloading"
 
+        # Compute speed (bytes/sec) and ETA (seconds) from elapsed time.
+        start_ts = item.get("_start_ts")
+        if start_ts is not None:
+            elapsed = time.monotonic() - start_ts
+            speed_bps = bytes_dl / elapsed if elapsed > 0 else 0
+            item["speed"] = speed_bps / 1024 / 1024  # MB/s
+            total_bytes = item.get("total_bytes") or 0
+            remaining = total_bytes - bytes_dl
+            if total_bytes > 0 and speed_bps > 0:
+                item["eta"] = format_eta(remaining / speed_bps)
+            else:
+                item["eta"] = None
+
 
 def _download_worker(item: dict):
     """Download a single item using parallel HLS segment downloader."""
@@ -186,6 +199,10 @@ def _download_worker(item: dict):
 
         # Create download directory
         os.makedirs(get_download_dir(), exist_ok=True)
+
+        # Mark download as started for speed/ETA computation
+        with _queue_lock:
+            item["_start_ts"] = time.monotonic()
 
         # Sanitize title for filename
         safe_title = _sanitize_filename(title) if title else f"video_{item['id'][:8]}"

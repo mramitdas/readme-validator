@@ -5,7 +5,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { ConnectionBanner } from "@/components/swiftgrab/ConnectionBanner";
 import { useQueue } from "@/hooks/use-queue";
 import { getApiBaseUrl, type DownloadItem, type DownloadStatus } from "@/lib/api";
-import { formatProgress } from "@/lib/format";
+import { formatBytes, formatEta, formatProgress, formatSpeed } from "@/lib/format";
 import { downloadStatusMeta, humanizeStatus, statusBarTone } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
@@ -18,15 +18,19 @@ const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "downloading", label: "Downloading" },
   { value: "queued", label: "Queued" },
+  { value: "paused", label: "Paused" },
+  { value: "stopped", label: "Stopped" },
   { value: "completed", label: "Completed" },
   { value: "failed", label: "Failed" },
 ];
 
 const STATUS_ORDER: Record<DownloadStatus, number> = {
   downloading: 0,
-  queued: 1,
-  completed: 2,
-  failed: 3,
+  paused: 1,
+  queued: 2,
+  completed: 3,
+  stopped: 4,
+  failed: 5,
 };
 
 function TasksPage() {
@@ -44,11 +48,16 @@ function TasksPage() {
 
   const countByStatus: Record<StatusFilter, number> = {
     all: all.length,
-    downloading: queue.data?.active.length ?? 0,
-    queued: queue.data?.queued.length ?? 0,
-    completed: queue.data?.completed.length ?? 0,
-    failed: queue.data?.failed.length ?? 0,
+    downloading: 0,
+    queued: 0,
+    completed: 0,
+    failed: 0,
+    paused: 0,
+    stopped: 0,
   };
+  all.forEach((item) => {
+    countByStatus[item.status] = (countByStatus[item.status] ?? 0) + 1;
+  });
 
   const q = query.trim().toLowerCase();
   const filtered = all.filter((item) => {
@@ -165,8 +174,10 @@ function TasksPage() {
 
 function TaskRow({ item }: { item: DownloadItem }) {
   const meta = downloadStatusMeta[item.status];
-  const showProgress = item.status === "downloading" || item.status === "queued";
+  const showProgress =
+    item.status === "downloading" || item.status === "queued" || item.status === "paused";
   const progress = item.status === "completed" ? 100 : formatProgress(item.progress);
+  const showSpeed = item.status === "downloading" && (item.speed ?? 0) > 0;
 
   return (
     <li className="px-4 py-3">
@@ -194,6 +205,13 @@ function TaskRow({ item }: { item: DownloadItem }) {
             )}
             style={{ width: `${progress}%` }}
           />
+        </div>
+      )}
+      {(showSpeed || item.total_bytes || item.eta) && (
+        <div className="ml-4 mt-1.5 flex items-center gap-3 pl-0 font-mono text-[10px] text-subtle-foreground">
+          {item.total_bytes ? <span>{formatBytes(item.total_bytes)}</span> : null}
+          {showSpeed ? <span>{formatSpeed(item.speed)}</span> : null}
+          {item.eta ? <span>ETA {formatEta(item.eta)}</span> : null}
         </div>
       )}
     </li>

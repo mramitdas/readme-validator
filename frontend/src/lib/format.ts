@@ -14,3 +14,8 @@ export function formatProgress(progress?: number | null) {
   const value = Math.max(0, Math.min(100, progress ?? 0));
   return Math.round(value);
 }
+
+export function formatEta(eta?: string | null) {
+  if (!eta || eta === "Unknown") return "—";
+  return eta;
+}

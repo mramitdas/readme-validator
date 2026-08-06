@@ -27,7 +27,8 @@ export function resetApiBaseUrl(): void {
 
 export const API_BASE_URL = DEFAULT_API_BASE_URL;
 
-export type DownloadStatus = "queued" | "downloading" | "completed" | "failed";
+export type DownloadStatus =
+  "queued" | "downloading" | "completed" | "failed" | "paused" | "stopped";
 
 export interface DownloadItem {
   id: string;
@@ -36,7 +37,9 @@ export interface DownloadItem {
   status: DownloadStatus;
   progress?: number | null;
   bytes_downloaded?: number | null;
+  total_bytes?: number | null;
   speed?: number | null;
+  eta?: string | null;
   phase?: string | null;
   file_path?: string | null;
   error?: string | null;

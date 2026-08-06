@@ -132,6 +132,15 @@ def apply_settings(overrides: Dict[str, str]) -> None:
                 _store[key] = str(value)
 
 
+def reset_setting(key: str) -> bool:
+    """Drop a runtime override so the env/default takes effect again."""
+    with _store_lock:
+        if key not in SETTINGS:
+            return False
+        _store.pop(key, None)
+        return True
+
+
 def validate_setting(key: str, value: str) -> bool:
     """Validate a value against a setting's declared type."""
     meta = SETTINGS.get(key)

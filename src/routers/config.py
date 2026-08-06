@@ -2,12 +2,16 @@
 
 from typing import Any, Dict
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.database import get_db
-from src.services.settings import effective_settings, update_settings
+from src.services.settings import (
+    effective_settings,
+    reset_setting_value,
+    update_settings,
+)
 
 router = APIRouter(prefix="/config", tags=["config"])
 
@@ -43,6 +47,20 @@ async def update_config(
 ):
     """Validate and persist setting overrides, applied live."""
     items = await update_settings(db, payload.settings)
+    return ConfigResponse(
+        settings=[ConfigItem(**item) for item in items]
+    )
+
+
+@router.delete("/{key}", response_model=ConfigResponse, status_code=200)
+async def reset_config(key: str, db: AsyncSession = Depends(get_db)):
+    """Remove a persisted override so the env/default applies again."""
+    removed = await reset_setting_value(db, key)
+    if not removed:
+        raise HTTPException(
+            status_code=404, detail="Setting not found or no override persisted"
+        )
+    items = await effective_settings(db)
     return ConfigResponse(
         settings=[ConfigItem(**item) for item in items]
     )

@@ -6,11 +6,13 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 import { useTheme } from "@/hooks/use-theme";
 import {
   fetchConfig,
   getApiBaseUrl,
   resetApiBaseUrl,
+  resetConfigSetting,
   setApiBaseUrl,
   updateConfig,
   type ConfigItem,
@@ -82,6 +84,16 @@ function SettingsPage() {
     }
   };
 
+  const handleResetSetting = async (key: string) => {
+    try {
+      const data = await resetConfigSetting(key);
+      setConfig(data.settings ?? []);
+      toast.success("Setting reset to default");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to reset setting");
+    }
+  };
+
   const liveItems = config.filter((item) => !item.requires_restart);
   const restartItems = config.filter((item) => item.requires_restart);
 
@@ -132,7 +144,12 @@ function SettingsPage() {
                     </h3>
                   )}
                   {liveItems.map((item) => (
-                    <ConfigField key={item.key} item={item} onChange={updateItem} />
+                    <ConfigField
+                      key={item.key}
+                      item={item}
+                      onChange={updateItem}
+                      onReset={() => handleResetSetting(item.key)}
+                    />
                   ))}
                 </div>
                 {restartItems.length > 0 && (
@@ -178,10 +195,12 @@ function SettingsPage() {
 function ConfigField({
   item,
   onChange,
+  onReset,
   readOnly = false,
 }: {
   item: ConfigItem;
   onChange: (key: string, value: string) => void;
+  onReset?: () => void;
   readOnly?: boolean;
 }) {
   return (
@@ -189,14 +208,28 @@ function ConfigField({
       <Label htmlFor={`config-${item.key}`} className="text-sm">
         {item.label}
       </Label>
-      <Input
-        id={`config-${item.key}`}
-        name={`config-${item.key}`}
-        value={item.value}
-        onChange={(e) => onChange(item.key, e.target.value)}
-        readOnly={readOnly}
-        className={readOnly ? "opacity-70" : undefined}
-      />
+      <div className="flex items-center gap-2">
+        <Input
+          id={`config-${item.key}`}
+          name={`config-${item.key}`}
+          value={item.value}
+          onChange={(e) => onChange(item.key, e.target.value)}
+          readOnly={readOnly}
+          className={cn("min-w-0 flex-1", readOnly && "opacity-70")}
+        />
+        {!readOnly && onReset && (
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label={`Reset ${item.label} to default`}
+            title="Reset to default"
+            onClick={onReset}
+          >
+            <RotateCcw className="h-4 w-4" />
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

@@ -159,6 +159,12 @@ export function updateConfig(settings: Record<string, string>) {
   });
 }
 
+export function resetConfigSetting(key: string) {
+  return request<ConfigResponse>(`/api/v1/config/${key}`, {
+    method: "DELETE",
+  });
+}
+
 export function isValidHttpUrl(value: string) {
   try {
     const parsed = new URL(value.trim());

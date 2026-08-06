@@ -3,9 +3,10 @@
 from typing import Dict, List, Optional
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.core.config import SETTINGS, apply_settings, validate_setting
+from src.core.config import SETTINGS, apply_settings, reset_setting, validate_setting
 from src.models.setting import AppSetting
 
 
@@ -38,15 +39,17 @@ async def update_settings(
         coerced = str(value)
         if not validate_setting(key, coerced):
             continue
-        # Persist to DB (upsert)
-        result = await session.execute(
-            select(AppSetting).where(AppSetting.key == key)
+        # Atomic upsert: insert or update in a single statement so
+        # concurrent PUTs can't hit the unique constraint.
+        stmt = (
+            pg_insert(AppSetting)
+            .values(key=key, value=coerced)
+            .on_conflict_do_update(
+                index_elements=[AppSetting.key],
+                set_={"value": coerced},
+            )
         )
-        row = result.scalar_one_or_none()
-        if row is None:
-            session.add(AppSetting(key=key, value=coerced))
-        else:
-            row.value = coerced
+        await session.execute(stmt)
         applied[key] = coerced
 
     await session.commit()
@@ -58,6 +61,22 @@ async def update_settings(
     from src.core.config import get_all_settings
 
     return get_all_settings()
+
+
+async def reset_setting_value(session: AsyncSession, key: str) -> bool:
+    """Remove a persisted override for a setting; false if it wasn't set."""
+    if key not in SETTINGS:
+        return False
+    result = await session.execute(
+        select(AppSetting).where(AppSetting.key == key)
+    )
+    row = result.scalar_one_or_none()
+    if row is None:
+        return False
+    await session.delete(row)
+    await session.commit()
+    reset_setting(key)
+    return True
 
 
 async def effective_settings(session: AsyncSession) -> List[dict]:

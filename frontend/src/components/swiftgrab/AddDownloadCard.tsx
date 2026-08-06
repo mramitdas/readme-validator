@@ -21,7 +21,7 @@ export function AddDownloadCard({ onAdd, isPending }: AddDownloadCardProps) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Add download</CardTitle>
+        <CardTitle className="text-base">Add a single download</CardTitle>
       </CardHeader>
       <CardContent>
         <div className="flex flex-col gap-2 sm:flex-row">
@@ -35,7 +35,7 @@ export function AddDownloadCard({ onAdd, isPending }: AddDownloadCardProps) {
             aria-label="Video URL"
             maxLength={2048}
           />
-          <Button onClick={submit} disabled={isPending || !url.trim()}>
+          <Button onClick={submit} disabled={isPending || !url.trim()} className="shrink-0">
             <Plus className="size-4" />
             Add
           </Button>

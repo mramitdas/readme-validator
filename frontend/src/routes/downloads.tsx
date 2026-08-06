@@ -6,8 +6,8 @@ import { useQueue } from "@/hooks/use-queue";
 import { addBulkDownloads, addDownload, isValidHttpUrl, API_BASE_URL } from "@/lib/api";
 import { AddDownloadCard } from "@/components/swiftgrab/AddDownloadCard";
 import { BulkAddCard } from "@/components/swiftgrab/BulkAddCard";
-import { DownloadList } from "@/components/swiftgrab/DownloadList";
 import { ConnectionBanner } from "@/components/swiftgrab/ConnectionBanner";
+import { QueueOverview } from "@/components/swiftgrab/QueueOverview";
 
 export const Route = createFileRoute("/downloads")({ component: DownloadsPage });
 
@@ -56,7 +56,7 @@ function DownloadsPage() {
   };
 
   return (
-    <AppShell title="Downloads" subtitle="Queue and monitor video downloads">
+    <AppShell title="Downloads" subtitle="Queue videos for download">
       {queue.isError ? (
         <div className="mb-4">
           <ConnectionBanner baseUrl={API_BASE_URL} />
@@ -67,7 +67,7 @@ function DownloadsPage() {
         <BulkAddCard onAddAll={handleBulk} isPending={bulkMutation.isPending} />
       </div>
       <div className="mt-6">
-        <DownloadList queue={queue.data} />
+        <QueueOverview queue={queue.data} />
       </div>
     </AppShell>
   );

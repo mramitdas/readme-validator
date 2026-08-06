@@ -77,7 +77,10 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
             </div>
           </div>
 
-          <nav aria-label="Main navigation" className="relative flex-1 space-y-0.5 px-2">
+          <nav
+            aria-label="Main navigation"
+            className="relative min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2"
+          >
             {navItems.map((item, idx) => {
               const active = isActive(item);
               return (

@@ -7,13 +7,15 @@ import subprocess
 import tempfile
 import time
 import urllib.parse
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 import requests
 
-from src.core.config import PARALLEL_SEGMENTS, REQUEST_TIMEOUT, USER_AGENT
+from src.core.config import get_parallel_segments, get_request_timeout, get_user_agent
 
-HEADERS = {"User-Agent": USER_AGENT}
+
+def _headers() -> dict:
+    return {"User-Agent": get_user_agent()}
 
 
 def parse_m3u8(playlist_content: str) -> List[str]:
@@ -52,7 +54,7 @@ def download_segment(
     Returns (index, bytes_downloaded).
     """
     try:
-        resp = requests.get(seg_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+        resp = requests.get(seg_url, headers=_headers(), timeout=get_request_timeout())
         resp.raise_for_status()
         with open(output_path, "wb") as f:
             f.write(resp.content)
@@ -65,19 +67,22 @@ def download_segment(
 def download_hls_parallel(
     m3u8_url: str,
     output_path: str,
-    max_workers: int = PARALLEL_SEGMENTS,
+    max_workers: Optional[int] = None,
     progress_callback=None,
 ) -> str:
     """Download HLS stream in parallel and merge with ffmpeg."""
     return _download_hls_parallel_impl(
-        m3u8_url, output_path, max_workers, progress_callback
+        m3u8_url,
+        output_path,
+        max_workers or get_parallel_segments(),
+        progress_callback,
     )
 
 
 def _download_hls_parallel_impl(
     m3u8_url: str,
     output_path: str,
-    max_workers: int = PARALLEL_SEGMENTS,
+    max_workers: int = 16,
     progress_callback=None,
 ) -> str:
     """
@@ -94,7 +99,7 @@ def _download_hls_parallel_impl(
         Path to the merged output file
     """
     # 1. Fetch the m3u8 playlist
-    resp = requests.get(m3u8_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+    resp = requests.get(m3u8_url, headers=_headers(), timeout=get_request_timeout())
     resp.raise_for_status()
     playlist = resp.text
 

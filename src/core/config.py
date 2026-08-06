@@ -1,23 +1,184 @@
 # src/core/config.py - Configuration for SwiftGrab
+#
+# Settings come from (highest priority first):
+#   1. Persisted runtime overrides (AppSetting table, loaded at startup / on save)
+#   2. Environment variables (or .env file)
+#   3. Hard-coded defaults
+#
+# All consumers should read via the get_* functions below so that runtime
+# updates take effect without a server restart.
 
 import os
+import threading
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 from dotenv import load_dotenv
 
 # Load .env file if it exists
 load_dotenv()
 
-# Download settings
-DOWNLOAD_DIR = os.getenv("DOWNLOAD_DIR", str(Path.home() / "Downloads" / "SwiftGrab"))
-ACTIVE_DOWNLOAD_LIMIT = int(os.getenv("ACTIVE_DOWNLOAD_LIMIT", "2"))
-PARALLEL_SEGMENTS = int(os.getenv("PARALLEL_SEGMENTS", "16"))
-CRAWLER_MAX_PAGES = int(os.getenv("CRAWLER_MAX_PAGES", "10"))
-CRAWLER_MAX_URLS = int(os.getenv("CRAWLER_MAX_URLS", "100"))
+# --- Setting registry -----------------------------------------------------
+# Describes every setting exposed through /api/v1/config.
+#   key: env var name
+#   type: value type used for validation
+#   requires_restart: True if the change only takes effect on the next boot
+#   default: fallback used when no env var and no DB override exist
+#   label: human-readable name shown in the UI
 
-# Request settings
-REQUEST_TIMEOUT = int(os.getenv("REQUEST_TIMEOUT", "15"))
-USER_AGENT = os.getenv(
-    "USER_AGENT",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+_DOWNLOAD_DIR_DEFAULT = str(Path.home() / "Downloads" / "SwiftGrab")
+_USER_AGENT_DEFAULT = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 )
+
+SETTINGS: Dict[str, Dict[str, Any]] = {
+    "DOWNLOAD_DIR": {
+        "type": "str",
+        "requires_restart": False,
+        "default": os.getenv("DOWNLOAD_DIR", _DOWNLOAD_DIR_DEFAULT),
+        "label": "Download directory",
+    },
+    "ACTIVE_DOWNLOAD_LIMIT": {
+        "type": "int",
+        "requires_restart": False,
+        "default": os.getenv("ACTIVE_DOWNLOAD_LIMIT", "2"),
+        "label": "Active download limit",
+    },
+    "PARALLEL_SEGMENTS": {
+        "type": "int",
+        "requires_restart": False,
+        "default": os.getenv("PARALLEL_SEGMENTS", "16"),
+        "label": "Parallel segments",
+    },
+    "CRAWLER_MAX_PAGES": {
+        "type": "int",
+        "requires_restart": False,
+        "default": os.getenv("CRAWLER_MAX_PAGES", "10"),
+        "label": "Crawler max pages",
+    },
+    "CRAWLER_MAX_URLS": {
+        "type": "int",
+        "requires_restart": False,
+        "default": os.getenv("CRAWLER_MAX_URLS", "100"),
+        "label": "Crawler max URLs",
+    },
+    "REQUEST_TIMEOUT": {
+        "type": "int",
+        "requires_restart": False,
+        "default": os.getenv("REQUEST_TIMEOUT", "15"),
+        "label": "Request timeout (s)",
+    },
+    "USER_AGENT": {
+        "type": "str",
+        "requires_restart": False,
+        "default": os.getenv("USER_AGENT", _USER_AGENT_DEFAULT),
+        "label": "User agent",
+    },
+    "DATABASE_URL": {
+        "type": "str",
+        "requires_restart": True,
+        "default": os.getenv(
+            "DATABASE_URL",
+            "postgresql+asyncpg://postgres:admin@localhost:5432/SwiftGrab",
+        ),
+        "label": "Database URL",
+    },
+}
+
+# --- Runtime store ---------------------------------------------------------
+# Persisted DB overrides, keyed by setting key. Applied on top of defaults.
+
+_store: Dict[str, str] = {}
+_store_lock = threading.Lock()
+
+
+def _default(key: str) -> str:
+    return str(SETTINGS[key]["default"])
+
+
+def get_setting(key: str) -> str:
+    """Return the effective value for a setting key."""
+    with _store_lock:
+        return _store.get(key, _default(key))
+
+
+def get_all_settings() -> List[Dict[str, Any]]:
+    """Return effective settings with their metadata, for /api/v1/config."""
+    result = []
+    for key, meta in SETTINGS.items():
+        result.append(
+            {
+                "key": key,
+                "value": get_setting(key),
+                "type": meta["type"],
+                "requires_restart": meta["requires_restart"],
+                "label": meta["label"],
+            }
+        )
+    return result
+
+
+def apply_settings(overrides: Dict[str, str]) -> None:
+    """Merge persisted overrides into the runtime store (live update)."""
+    with _store_lock:
+        for key, value in overrides.items():
+            if key in SETTINGS:
+                _store[key] = str(value)
+
+
+def validate_setting(key: str, value: str) -> bool:
+    """Validate a value against a setting's declared type."""
+    meta = SETTINGS.get(key)
+    if meta is None:
+        return False
+    if meta["type"] == "int":
+        try:
+            int(value)
+        except (TypeError, ValueError):
+            return False
+    return True
+
+
+# --- Typed accessors (consumers use these) --------------------------------
+# Fall back to the registry defaults so these are always defined.
+
+def get_download_dir() -> str:
+    return get_setting("DOWNLOAD_DIR")
+
+
+def get_active_download_limit() -> int:
+    return int(get_setting("ACTIVE_DOWNLOAD_LIMIT"))
+
+
+def get_parallel_segments() -> int:
+    return int(get_setting("PARALLEL_SEGMENTS"))
+
+
+def get_crawler_max_pages() -> int:
+    return int(get_setting("CRAWLER_MAX_PAGES"))
+
+
+def get_crawler_max_urls() -> int:
+    return int(get_setting("CRAWLER_MAX_URLS"))
+
+
+def get_request_timeout() -> int:
+    return int(get_setting("REQUEST_TIMEOUT"))
+
+
+def get_user_agent() -> str:
+    return get_setting("USER_AGENT")
+
+
+# --- Backwards-compatible module-level constants --------------------------
+# Kept so existing imports keep working; they reflect the effective values at
+# import time. New code should prefer the get_* accessors.
+
+DOWNLOAD_DIR = get_download_dir()
+ACTIVE_DOWNLOAD_LIMIT = get_active_download_limit()
+PARALLEL_SEGMENTS = get_parallel_segments()
+CRAWLER_MAX_PAGES = get_crawler_max_pages()
+CRAWLER_MAX_URLS = get_crawler_max_urls()
+REQUEST_TIMEOUT = get_request_timeout()
+USER_AGENT = get_user_agent()

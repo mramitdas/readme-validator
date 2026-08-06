@@ -1,6 +1,31 @@
-export const API_BASE_URL = (
+const DEFAULT_API_BASE_URL = (
   (import.meta.env["VITE_API_BASE_URL"] as string | undefined) ?? "http://localhost:8000"
 ).replace(/\/$/, "");
+
+const API_BASE_KEY = "swiftgrab-api-base";
+
+export function getApiBaseUrl(): string {
+  if (typeof window !== "undefined") {
+    const override = window.localStorage.getItem(API_BASE_KEY);
+    if (override) return override.replace(/\/$/, "");
+  }
+  return DEFAULT_API_BASE_URL;
+}
+
+export function setApiBaseUrl(url: string): void {
+  const normalized = url.trim().replace(/\/$/, "");
+  if (normalized) {
+    window.localStorage.setItem(API_BASE_KEY, normalized);
+  } else {
+    window.localStorage.removeItem(API_BASE_KEY);
+  }
+}
+
+export function resetApiBaseUrl(): void {
+  window.localStorage.removeItem(API_BASE_KEY);
+}
+
+export const API_BASE_URL = DEFAULT_API_BASE_URL;
 
 export type DownloadStatus = "queued" | "downloading" | "completed" | "failed";
 
@@ -25,6 +50,18 @@ export interface QueueResponse {
   active_limit?: number;
 }
 
+export interface ConfigItem {
+  key: string;
+  value: string;
+  type: "str" | "int";
+  requires_restart: boolean;
+  label: string;
+}
+
+export interface ConfigResponse {
+  settings: ConfigItem[];
+}
+
 export interface CrawlerJob {
   job_id?: string;
   status?: string;
@@ -36,14 +73,15 @@ export interface CrawlerJob {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const baseUrl = getApiBaseUrl();
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    response = await fetch(`${baseUrl}${path}`, {
       ...init,
       headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
     });
   } catch {
-    throw new Error(`Can't reach the SwiftGrab backend at ${API_BASE_URL}`);
+    throw new Error(`Can't reach the SwiftGrab backend at ${baseUrl}`);
   }
 
   const text = await response.text();
@@ -92,6 +130,17 @@ export function startCrawl(input: { url: string; max_pages?: number; max_urls?: 
 
 export function fetchCrawlerJob(jobId: string) {
   return request<CrawlerJob>(`/api/v1/crawler/${jobId}`);
+}
+
+export function fetchConfig() {
+  return request<ConfigResponse>("/api/v1/config");
+}
+
+export function updateConfig(settings: Record<string, string>) {
+  return request<ConfigResponse>("/api/v1/config", {
+    method: "PUT",
+    body: JSON.stringify({ settings }),
+  });
 }
 
 export function isValidHttpUrl(value: string) {

@@ -4,7 +4,7 @@ import { ArrowUpDown, Search } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { ConnectionBanner } from "@/components/swiftgrab/ConnectionBanner";
 import { useQueue } from "@/hooks/use-queue";
-import { API_BASE_URL, type DownloadItem, type DownloadStatus } from "@/lib/api";
+import { getApiBaseUrl, type DownloadItem, type DownloadStatus } from "@/lib/api";
 import { formatProgress } from "@/lib/format";
 import { downloadStatusMeta, humanizeStatus, statusBarTone } from "@/lib/status";
 import { cn } from "@/lib/utils";
@@ -70,7 +70,7 @@ function TasksPage() {
     >
       {queue.isError ? (
         <div className="mb-4">
-          <ConnectionBanner baseUrl={API_BASE_URL} />
+          <ConnectionBanner baseUrl={getApiBaseUrl()} />
         </div>
       ) : null}
 

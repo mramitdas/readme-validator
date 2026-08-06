@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/layout/AppShell";
 import { CrawlerCard } from "@/components/swiftgrab/CrawlerCard";
 import { ConnectionBanner } from "@/components/swiftgrab/ConnectionBanner";
-import { API_BASE_URL, fetchCrawlerJob, startCrawl } from "@/lib/api";
+import { getApiBaseUrl, fetchCrawlerJob, startCrawl } from "@/lib/api";
 import { useQueue } from "@/hooks/use-queue";
 
 export const Route = createFileRoute("/crawler")({ component: CrawlerPage });
@@ -40,7 +40,7 @@ function CrawlerPage() {
     <AppShell title="Crawler" subtitle="Discover video URLs from a search page">
       {queue.isError || jobQuery.isError ? (
         <div className="mb-4">
-          <ConnectionBanner baseUrl={API_BASE_URL} />
+          <ConnectionBanner baseUrl={getApiBaseUrl()} />
         </div>
       ) : null}
       <div className="mx-auto max-w-2xl">

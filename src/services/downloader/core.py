@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime
 from typing import Dict, List, Optional
 
-from src.core.config import ACTIVE_DOWNLOAD_LIMIT, DOWNLOAD_DIR
+from src.core.config import get_active_download_limit, get_download_dir
 from src.services.downloader.hls import download_hls_parallel
 from src.services.downloader.milfnut import extract_download_url
 
@@ -141,7 +141,7 @@ def _worker_loop():
         # Check if we can start more downloads
         with _queue_lock:
             active_count = len(_active_downloads)
-            available_slots = ACTIVE_DOWNLOAD_LIMIT - active_count
+            available_slots = get_active_download_limit() - active_count
 
             if available_slots > 0 and _download_queue:
                 # FCFS: take the first item from the queue
@@ -185,11 +185,11 @@ def _download_worker(item: dict):
                 title = info["title"]
 
         # Create download directory
-        os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+        os.makedirs(get_download_dir(), exist_ok=True)
 
         # Sanitize title for filename
         safe_title = _sanitize_filename(title) if title else f"video_{item['id'][:8]}"
-        output_path = os.path.join(DOWNLOAD_DIR, f"{safe_title}.mp4")
+        output_path = os.path.join(get_download_dir(), f"{safe_title}.mp4")
 
         # Download using parallel HLS segment downloader with progress callback
         def progress_cb(completed, total, bytes_dl):

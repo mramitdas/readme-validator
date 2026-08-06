@@ -12,7 +12,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { StatCard } from "@/components/swiftgrab/StatCard";
 import { useQueue } from "@/hooks/use-queue";
 import { ConnectionBanner } from "@/components/swiftgrab/ConnectionBanner";
-import { API_BASE_URL } from "@/lib/api";
+import { getApiBaseUrl } from "@/lib/api";
 
 export const Route = createFileRoute("/")({ component: Index });
 
@@ -49,7 +49,7 @@ function Index() {
     <AppShell title="Dashboard" subtitle="Live download overview">
       {queue.isError ? (
         <div className="mb-4">
-          <ConnectionBanner baseUrl={API_BASE_URL} />
+          <ConnectionBanner baseUrl={getApiBaseUrl()} />
         </div>
       ) : null}
 

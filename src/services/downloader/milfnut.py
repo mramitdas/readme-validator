@@ -7,9 +7,11 @@ import urllib.parse
 
 import requests
 
-from src.core.config import REQUEST_TIMEOUT, USER_AGENT
+from src.core.config import get_request_timeout, get_user_agent
 
-HEADERS = {"User-Agent": USER_AGENT}
+
+def _headers() -> dict:
+    return {"User-Agent": get_user_agent()}
 
 
 def extract_download_url(page_url: str) -> dict:
@@ -25,7 +27,7 @@ def extract_download_url(page_url: str) -> dict:
     Returns dict with keys: url, title, ext, poster
     """
     # 1. Fetch the page
-    resp = requests.get(page_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+    resp = requests.get(page_url, headers=_headers(), timeout=get_request_timeout())
     resp.raise_for_status()
     page_html = resp.text
 

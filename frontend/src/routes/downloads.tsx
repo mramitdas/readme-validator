@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/AppShell";
 import { useQueue } from "@/hooks/use-queue";
-import { addBulkDownloads, addDownload, isValidHttpUrl, API_BASE_URL } from "@/lib/api";
+import { addBulkDownloads, addDownload, isValidHttpUrl, getApiBaseUrl } from "@/lib/api";
 import { AddDownloadCard } from "@/components/swiftgrab/AddDownloadCard";
 import { BulkAddCard } from "@/components/swiftgrab/BulkAddCard";
 import { ConnectionBanner } from "@/components/swiftgrab/ConnectionBanner";
@@ -59,7 +59,7 @@ function DownloadsPage() {
     <AppShell title="Downloads" subtitle="Queue videos for download">
       {queue.isError ? (
         <div className="mb-4">
-          <ConnectionBanner baseUrl={API_BASE_URL} />
+          <ConnectionBanner baseUrl={getApiBaseUrl()} />
         </div>
       ) : null}
       <div className="grid gap-4 lg:grid-cols-2">

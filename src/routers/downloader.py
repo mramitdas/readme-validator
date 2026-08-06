@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, HTTPException, Path
 
-from src.core.config import ACTIVE_DOWNLOAD_LIMIT
+from src.core.config import get_active_download_limit
 from src.schemas.download import (
     AddBulkDownloadPayload,
     AddBulkDownloadResponse,
@@ -91,7 +91,7 @@ async def get_download_queue():
         active=[_to_response(item) for item in get_active_downloads()],
         completed=[_to_response(item) for item in get_completed_downloads()],
         failed=[_to_response(item) for item in get_failed_downloads()],
-        active_limit=ACTIVE_DOWNLOAD_LIMIT,
+        active_limit=get_active_download_limit(),
     )
 
 

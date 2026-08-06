@@ -6,9 +6,11 @@ from typing import Dict, List, Optional
 import requests
 from bs4 import BeautifulSoup
 
-from src.core.config import CRAWLER_MAX_PAGES, CRAWLER_MAX_URLS, REQUEST_TIMEOUT, USER_AGENT
+from src.core.config import get_crawler_max_pages, get_crawler_max_urls, get_request_timeout, get_user_agent
 
-HEADERS = {"User-Agent": USER_AGENT}
+
+def _headers() -> dict:
+    return {"User-Agent": get_user_agent()}
 
 
 def collect_urls_from_page(page_url: str) -> List[str]:
@@ -17,7 +19,7 @@ def collect_urls_from_page(page_url: str) -> List[str]:
     Returns a list of unique video URLs found on the page.
     """
     try:
-        resp = requests.get(page_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+        resp = requests.get(page_url, headers=_headers(), timeout=get_request_timeout())
         resp.raise_for_status()
     except Exception as e:
         print(f"⚠️ Failed to fetch {page_url}: {e}")
@@ -49,8 +51,8 @@ def collect_urls_from_page(page_url: str) -> List[str]:
 
 def crawl_search_url(
     search_url: str,
-    max_pages: int = CRAWLER_MAX_PAGES,
-    max_urls: int = CRAWLER_MAX_URLS,
+    max_pages: Optional[int] = None,
+    max_urls: Optional[int] = None,
     last_url: Optional[str] = None,
 ) -> List[str]:
     """
@@ -58,13 +60,15 @@ def crawl_search_url(
 
     Args:
         search_url: e.g., https://milfnut.com/?s=mom
-        max_pages: Maximum number of pages to crawl
-        max_urls: Maximum number of URLs to collect
+        max_pages: Maximum number of pages to crawl (defaults to config)
+        max_urls: Maximum number of URLs to collect (defaults to config)
         last_url: Stop when this URL is found (already in DB)
 
     Returns:
         List of unique video URLs
     """
+    max_pages = max_pages or get_crawler_max_pages()
+    max_urls = max_urls or get_crawler_max_urls()
     all_urls: List[str] = []
     page = 1
 
@@ -123,7 +127,7 @@ def collect_urls(keyword: str, target_url: str, max_pages: int = 100):
         print(f"🔎 Visiting: {url}")
 
         try:
-            response = requests.get(url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+            response = requests.get(url, headers=_headers(), timeout=get_request_timeout())
             response.raise_for_status()
         except Exception as e:
             print(f"⚠️ Failed to fetch {url}: {e}")

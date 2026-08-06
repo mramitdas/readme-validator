@@ -212,12 +212,21 @@ def _update_progress(item: dict, completed: int, total: int, bytes_dl: int):
                 item["eta"] = None
             # Progress % against the known total size when available.
             if total_bytes > 0:
-                item["progress"] = (bytes_dl / total_bytes * 100) if bytes_dl > 0 else 0
+                pct = (bytes_dl / total_bytes * 100) if bytes_dl > 0 else 0
+                item["progress"] = min(pct, 100.0)
 
 
 def _download_worker(item: dict):
     """Download a single item using parallel HLS segment downloader."""
     controls = _get_controls(item["id"])
+
+    def still_owns() -> bool:
+        """This worker still owns the download iff its controls are the live ones.
+        A stop (paused path) pops controls immediately, and a resume creates fresh
+        ones, so comparing identity prevents a stale worker from clobbering a
+        re-queued or restarted item."""
+        return _controls.get(item["id"]) is controls
+
     try:
         # Extract the actual download URL if it's a milfnut page
         download_url = item["url"]
@@ -266,8 +275,11 @@ def _download_worker(item: dict):
             pause_event=controls["pause"],
         )
 
-        # Update item as completed
+        # Update item as completed — only if this worker still owns the slot.
+        # A stop (paused path) may have already moved the item out.
         with _queue_lock:
+            if not still_owns():
+                return
             item["status"] = "completed"
             item["completed_at"] = datetime.utcnow().isoformat() + "Z"
             item["file_path"] = file_path
@@ -284,6 +296,8 @@ def _download_worker(item: dict):
     except DownloadCancelled:
         # User requested stop; temp files already cleaned by hls module.
         with _queue_lock:
+            if not still_owns():
+                return
             item["status"] = "stopped"
             item["completed_at"] = datetime.utcnow().isoformat() + "Z"
             item["error"] = "Stopped by user"
@@ -298,6 +312,8 @@ def _download_worker(item: dict):
     except Exception as e:
         # Update item as failed
         with _queue_lock:
+            if not still_owns():
+                return
             item["status"] = "failed"
             item["completed_at"] = datetime.utcnow().isoformat() + "Z"
             item["error"] = str(e)
@@ -333,8 +349,8 @@ def pause_download(download_id: str) -> Optional[dict]:
 
 def resume_download(download_id: str) -> Optional[dict]:
     """
-    Resume a paused download, or restart a stopped/failed one from scratch.
-    Queued/completed items are returned unchanged.
+    Resume a paused download, or restart a stopped/failed/completed one
+    from scratch. Queued items are returned unchanged.
     """
     with _queue_lock:
         # Resuming a paused item: clear the pause event in place.
@@ -350,9 +366,11 @@ def resume_download(download_id: str) -> Optional[dict]:
             item.pop("error", None)
             return dict(item)
 
-        # Restart a stopped/failed download from scratch.
-        item = _stopped_downloads.pop(download_id, None) or _failed_downloads.pop(
-            download_id, None
+        # Restart a stopped/failed/completed download from scratch.
+        item = (
+            _stopped_downloads.pop(download_id, None)
+            or _failed_downloads.pop(download_id, None)
+            or _completed_downloads.pop(download_id, None)
         )
         if item is None:
             return get_download(download_id)
@@ -361,12 +379,14 @@ def resume_download(download_id: str) -> Optional[dict]:
         item["phase"] = "queued"
         item["progress"] = 0.0
         item["bytes_downloaded"] = 0
+        item["total_bytes"] = 0
         item["speed"] = 0.0
         item["eta"] = None
         item["error"] = None
         item["_start_ts"] = None
         item["started_at"] = None
         item["completed_at"] = None
+        item["file_path"] = None
         # Reset controls for the fresh run.
         controls = _controls.setdefault(
             download_id, {"pause": threading.Event(), "cancel": threading.Event()}

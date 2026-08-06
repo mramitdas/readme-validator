@@ -37,7 +37,8 @@ export function TaskControls({ item }: { item: DownloadItem }) {
   const showResume =
     status === "paused" || status === "stopped" || status === "failed" || status === "completed";
 
-  const resumeLabel = status === "paused" ? "Resume" : "Restart";
+  const resumeLabel =
+    status === "paused" ? "Resume" : status === "completed" ? "Download again" : "Restart";
 
   return (
     <div className="flex shrink-0 items-center gap-0.5">

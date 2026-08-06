@@ -75,21 +75,28 @@ def probe_stream_size(
 
     def head_size(seg_url: str) -> Optional[int]:
         try:
+            if cancel_event is not None and cancel_event.is_set():
+                raise DownloadCancelled()
             head = requests.head(
                 seg_url, headers=_headers(), timeout=get_request_timeout()
             )
             head.raise_for_status()
             return int(head.headers.get("Content-Length") or 0) or None
+        except DownloadCancelled:
+            raise
         except Exception:
             return None
 
     sizes: List[Optional[int]] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-        futures = [executor.submit(head_size, u) for u in seg_urls]
-        for future in concurrent.futures.as_completed(futures):
-            if cancel_event is not None and cancel_event.is_set():
-                raise DownloadCancelled()
-            sizes.append(future.result())
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures = [executor.submit(head_size, u) for u in seg_urls]
+            for future in concurrent.futures.as_completed(futures):
+                if cancel_event is not None and cancel_event.is_set():
+                    raise DownloadCancelled()
+                sizes.append(future.result())
+    except DownloadCancelled:
+        raise
 
     known = [s for s in sizes if s is not None and s > 0]
     if known:
@@ -100,8 +107,8 @@ def probe_stream_size(
         total += avg * (len(sizes) - len(known))
         return int(total), len(sizes)
 
-    # Fallback estimate: count * first segment size.
-    first = sizes[0] if sizes else None
+    # Fallback estimate: count * size of the first segment that reported one.
+    first = next((s for s in sizes if s is not None and s > 0), None)
     if first:
         return first * len(sizes), len(sizes)
 
@@ -138,7 +145,7 @@ def download_segment(
             seg_url, headers=_headers(), timeout=get_request_timeout(), stream=True
         ) as resp:
             resp.raise_for_status()
-            total = 0
+            written = 0
             with open(output_path, "wb") as f:
                 for chunk in resp.iter_content(chunk_size=64 * 1024):
                     # Cooperative pause/cancel within a large segment.
@@ -150,8 +157,8 @@ def download_segment(
                         raise DownloadCancelled()
                     if chunk:
                         f.write(chunk)
-                        total += len(chunk)
-        return index, total
+                        written += len(chunk)
+        return index, written
     except DownloadCancelled:
         raise
     except Exception as e:

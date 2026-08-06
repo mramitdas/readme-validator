@@ -168,7 +168,13 @@ def _worker_loop():
     while _worker_running:
         # Check if we can start more downloads
         with _queue_lock:
-            active_count = len(_active_downloads)
+            # Paused items keep their worker/state for in-place resume but
+            # don't occupy a concurrency slot.
+            active_count = sum(
+                1
+                for item in _active_downloads.values()
+                if item.get("status") != "paused"
+            )
             available_slots = get_active_download_limit() - active_count
 
             if available_slots > 0 and _download_queue:

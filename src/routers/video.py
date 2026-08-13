@@ -34,7 +34,7 @@ async def add_urls(
     model = model_map[payload.table_name]
 
     # Insert (returns added/skipped for DB dups)
-    added_count, skipped_count = await insert_data(urls, model=model, db=db)
+    added_count, skipped_count, _ = await insert_data(urls, model=model, db=db)
 
     input_deduplicated = len(all_lines) - len(urls)  # Count of input dups
     message = f"Successfully added {added_count} new URL{'s' if added_count != 1 else ''} to the {payload.table_name.value} table."

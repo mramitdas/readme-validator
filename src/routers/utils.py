@@ -2,9 +2,12 @@
 
 import asyncio
 from typing import Any, Optional, Tuple
+from urllib.parse import urlsplit
 
+from src.core.config import get_crawler_max_pages, get_crawler_max_urls
 from src.db.database import AsyncSessionLocal, get_db  # For manual session
 from src.models.milfnut import MilfNut
+from src.services.downloader.core import add_to_queue
 
 # Imports for scrapers
 from src.services.crawler.milfnut import (
@@ -29,18 +32,37 @@ async def shared_db_ops(
     filtered_urls: list[str],
     tags: list[str],
     model: Any,
-) -> Tuple[int, int]:
+) -> Tuple[int, int, list[str]]:
     """
-    Shared DB operations for all crawlers: upsert meta and insert data.
-    Returns (added_count, skipped_count) from insert.
+    Shared DB operations for all crawlers: upsert meta, insert data,
+    and enqueue newly-added URLs for download.
+    Returns (added_count, skipped_count, added_urls) from insert.
     """
+    # Derive the site host URL from the reference link, e.g. https://milfnut.com
+    host_url = None
+    if first_url:
+        try:
+            parsed = urlsplit(first_url)
+            if parsed.netloc:
+                host_url = f"{parsed.scheme}://{parsed.netloc}"
+        except ValueError:
+            host_url = None
+
     # Upsert meta
-    await upsert_meta_record(domain=target_domain, link=first_url, db=db)
+    await upsert_meta_record(
+        domain=target_domain, link=first_url, host_url=host_url, db=db
+    )
 
     # Insert data
-    added_count, skipped_count = await insert_data(filtered_urls, model=model, db=db)
+    added_count, skipped_count, added_urls = await insert_data(
+        filtered_urls, model=model, db=db
+    )
 
-    return added_count, skipped_count
+    # Handoff newly discovered URLs to the download queue
+    for url in added_urls:
+        add_to_queue(url)
+
+    return added_count, skipped_count, added_urls
 
 
 async def background_crawler(
@@ -72,7 +94,7 @@ async def background_crawler(
                     None,
                     collect_all_urls,
                     target,  # First arg
-                    20,  # max_pages
+                    get_crawler_max_pages(),
                     10,  # max_workers
                 )
 
@@ -86,7 +108,7 @@ async def background_crawler(
                 filtered_urls = unique_urls
 
                 # Shared DB ops
-                added_count, skipped_count = await shared_db_ops(
+                added_count, skipped_count, _ = await shared_db_ops(
                     db, target_domain, first_url, filtered_urls, tags, model
                 )
 
@@ -139,8 +161,8 @@ async def background_crawler_url(
                     None,
                     crawl_search_url,
                     search_url,
-                    max_pages if max_pages else 10,
-                    max_urls if max_urls else 100,
+                    max_pages if max_pages else get_crawler_max_pages(),
+                    max_urls if max_urls else get_crawler_max_urls(),
                     last_url,
                 )
 
@@ -150,7 +172,7 @@ async def background_crawler_url(
                 filtered_urls = unique_urls
 
                 # Shared DB ops
-                added_count, skipped_count = await shared_db_ops(
+                added_count, skipped_count, _ = await shared_db_ops(
                     db, target_domain, first_url, filtered_urls, tags, model
                 )
 

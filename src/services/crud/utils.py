@@ -26,27 +26,30 @@ async def get_last_meta_record_by_domain(
 
 
 async def upsert_meta_record(
-    domain: str, link: str, db: AsyncSession = Depends(get_db)
+    domain: str,
+    link: str,
+    host_url: Optional[str] = None,
+    db: AsyncSession = Depends(get_db),
 ):
     """
-    Update existing Meta record by domain, or create it if it doesn't exist.
+    Atomically insert or update a Meta record by domain (unique key).
+    Concurrent upserts for the same domain cannot race on the constraint.
     """
-    # Try to find an existing record
-    result = await db.execute(select(Meta).filter(Meta.domain == domain))
-    meta = result.scalar_one_or_none()
-
-    if meta:
-        # Update existing record (updated_at auto-handled by model)
-        meta.link = link
-        print(f"🔄 Updated existing record for domain: {domain}")
-    else:
-        # Create new record (created_at/updated_at auto-handled by model)
-        meta = Meta(domain=domain, link=link)
-        db.add(meta)
-        print(f"🆕 Created new record for domain: {domain}")
-
+    stmt = (
+        pg_insert(Meta)
+        .values(domain=domain, link=link, host_url=host_url)
+        .on_conflict_do_update(
+            index_elements=[Meta.domain],
+            set_={
+                "link": link,
+                "host_url": host_url,
+                "updated_at": func.now(),
+            },
+        )
+        .returning(Meta.id, Meta.domain, Meta.link)
+    )
+    meta = (await db.execute(stmt)).scalar_one_or_none()
     await db.commit()
-    await db.refresh(meta)
     return meta
 
 
@@ -55,14 +58,14 @@ async def insert_data(
     model: type[VideoLinkBase],  # Required: e.g., MilfNut
     status: Optional[StatusEnum] = StatusEnum.Pending,
     db: AsyncSession = Depends(get_db),
-) -> Tuple[int, int]:
+) -> Tuple[int, int, List[str]]:
     """
     Bulk insert new video URLs into the specified model/table, skipping duplicates.
-    Always returns (added_count, skipped_count) for DB duplicates.
+    Always returns (added_count, skipped_count, added_urls) for DB duplicates.
     """
     if not urls:
         print("⚠️ No URLs provided to insert.")
-        return 0, 0
+        return 0, 0, []
 
     # Step 1: Fetch existing URLs to avoid duplicates
     result = await db.execute(select(model.link).where(model.link.in_(urls)))
@@ -75,7 +78,7 @@ async def insert_data(
     added_count = len(new_urls)
     if not new_urls:
         print("✅ All URLs already exist in DB.")
-        return added_count, skipped_count
+        return added_count, skipped_count, []
 
     # Step 3: Bulk insert new ones
     stmt = pg_insert(model).values(
@@ -87,7 +90,30 @@ async def insert_data(
     print(
         f"✅ Inserted {added_count} new URLs into {model.__tablename__} (skipped {skipped_count} duplicates)."
     )
-    return added_count, skipped_count
+    return added_count, skipped_count, new_urls
+
+
+async def db_add_to_queue(
+    urls: List[str],
+    model: type[VideoLinkBase],
+    db: AsyncSession,
+) -> Tuple[List[dict], List[str]]:
+    """
+    Dedupe URLs against DB, insert new ones with Pending status, and enqueue them
+    for download. Returns (queue_items, duplicate_urls).
+    """
+    from src.services.downloader.core import add_to_queue
+
+    if not urls:
+        return [], []
+
+    _added, _skipped, added_urls = await insert_data(
+        urls, model=model, status=StatusEnum.Pending, db=db
+    )
+    added_set = set(added_urls)
+    duplicates = [url for url in urls if url not in added_set]
+    items = [add_to_queue(url) for url in added_urls]
+    return items, duplicates
 
 
 async def fetch_links_from_db(

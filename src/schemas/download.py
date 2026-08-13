@@ -7,11 +7,17 @@ from pydantic import BaseModel, Field
 
 class AddDownloadPayload(BaseModel):
     url: str = Field(..., description="URL of the video to download")
+    table_name: str = Field(
+        default="milfnut", description="Target site table (e.g., 'milfnut')"
+    )
 
 
 class AddBulkDownloadPayload(BaseModel):
     urls: List[str] = Field(
         ..., description="List of video URLs to download"
+    )
+    table_name: str = Field(
+        default="milfnut", description="Target site table (e.g., 'milfnut')"
     )
 
 
@@ -36,11 +42,13 @@ class DownloadItemResponse(BaseModel):
 class AddDownloadResponse(BaseModel):
     message: str
     download: DownloadItemResponse
+    is_duplicate: bool = False
 
 
 class AddBulkDownloadResponse(BaseModel):
     message: str
     added_count: int
+    duplicate_count: int = 0
     downloads: List[DownloadItemResponse]
 
 

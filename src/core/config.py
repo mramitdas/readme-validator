@@ -57,7 +57,7 @@ SETTINGS: Dict[str, Dict[str, Any]] = {
         "type": "int",
         "min": 1,
         "requires_restart": False,
-        "default": os.getenv("CRAWLER_MAX_PAGES", "10"),
+        "default": os.getenv("CRAWLER_MAX_PAGES", "20"),
         "label": "Crawler max pages",
     },
     "CRAWLER_MAX_URLS": {

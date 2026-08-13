@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.db.database import AsyncSessionLocal, Base, engine, get_db
+from src.db.database import AsyncSessionLocal, engine, get_db
 from src.services.settings import load_into_memory
 
 # Import routers
@@ -22,9 +22,8 @@ start_time: Optional[datetime] = None
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: Tables managed by Alembic (create_all for dev; comment for prod)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    # Startup: Schema is managed 100% by Alembic (run `alembic upgrade head`).
+    # No create_all here — keeps the DB strictly migration-driven.
 
     # Load persisted runtime settings (DB overrides on top of env defaults)
     async with AsyncSessionLocal() as session:

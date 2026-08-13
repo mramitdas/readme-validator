@@ -1,8 +1,11 @@
 # src/routers/downloader.py - FastAPI router for download queue management
 
-from fastapi import APIRouter, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import get_active_download_limit
+from src.db.database import get_db
+from src.models.milfnut import MilfNut
 from src.schemas.download import (
     AddBulkDownloadPayload,
     AddBulkDownloadResponse,
@@ -11,8 +14,8 @@ from src.schemas.download import (
     DownloadItemResponse,
     QueueResponse,
 )
+from src.services.crud.utils import db_add_to_queue
 from src.services.downloader.core import (
-    add_bulk_to_queue,
     add_to_queue,
     get_active_downloads,
     get_completed_downloads,
@@ -49,17 +52,42 @@ def _to_response(item: dict) -> DownloadItemResponse:
     )
 
 
+def _model_for(table_name: str):
+    """Resolve a site table name to its SQLAlchemy model."""
+    model_map = {"milfnut": MilfNut}
+    try:
+        return model_map[table_name]
+    except KeyError:
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported table_name: {table_name}"
+        )
+
+
 @router.post("/add", response_model=AddDownloadResponse, status_code=202)
-async def add_download(payload: AddDownloadPayload):
+async def add_download(
+    payload: AddDownloadPayload,
+    db: AsyncSession = Depends(get_db),
+):
     """
     Add a single URL to the download queue.
+    Dedupes against the site table: already-present URLs are skipped.
     Extracts the best-quality download link and queues it.
     """
     url = payload.url.strip()
     if not url:
         raise HTTPException(status_code=400, detail="URL cannot be empty")
 
-    item = add_to_queue(url)
+    model = _model_for(payload.table_name)
+    items, duplicates = await db_add_to_queue([url], model=model, db=db)
+
+    if duplicates:
+        return AddDownloadResponse(
+            message=f"URL already exists in DB, skipped: {url}",
+            download=_to_response({"id": "", "url": url, "status": "duplicate"}),
+            is_duplicate=True,
+        )
+
+    item = items[0]
     return AddDownloadResponse(
         message=f"URL added to download queue: {url}",
         download=_to_response(item),
@@ -67,19 +95,25 @@ async def add_download(payload: AddDownloadPayload):
 
 
 @router.post("/add-bulk", response_model=AddBulkDownloadResponse, status_code=202)
-async def add_bulk_downloads(payload: AddBulkDownloadPayload):
+async def add_bulk_downloads(
+    payload: AddBulkDownloadPayload,
+    db: AsyncSession = Depends(get_db),
+):
     """
     Add multiple URLs to the download queue.
-    Each URL is extracted for its best-quality link and queued.
+    Each URL is deduped against the site table; existing ones are skipped.
     """
     urls = [u.strip() for u in payload.urls if u.strip()]
     if not urls:
         raise HTTPException(status_code=400, detail="No valid URLs provided")
 
-    items = add_bulk_to_queue(urls)
+    model = _model_for(payload.table_name)
+    items, duplicates = await db_add_to_queue(urls, model=model, db=db)
+
     return AddBulkDownloadResponse(
-        message=f"Added {len(items)} URLs to download queue",
+        message=f"Added {len(items)} URLs to download queue ({len(duplicates)} duplicates skipped)",
         added_count=len(items),
+        duplicate_count=len(duplicates),
         downloads=[_to_response(item) for item in items],
     )
 

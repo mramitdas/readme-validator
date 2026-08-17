@@ -4,7 +4,7 @@ from math import ceil
 from typing import List, Optional, Tuple
 
 from fastapi import Depends
-from sqlalchemy import select, func
+from sqlalchemy import select, func, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -150,3 +150,40 @@ async def fetch_links_from_db(
     print(f"📥 Fetched {len(result)} links (Page {page}/{total_pages})")
 
     return result, total_pages
+
+
+async def fetch_pending_links(
+    model: type[VideoLinkBase],
+    db: AsyncSession = Depends(get_db),
+) -> List[str]:
+    """
+    Return every link in the model whose status is still Pending.
+    Used at startup to re-enqueue URLs that were never downloaded.
+    """
+    result = await db.execute(
+        select(model.link).where(model.status == StatusEnum.Pending)
+    )
+    return list(result.scalars().all())
+
+
+async def update_statuses(
+    model: type[VideoLinkBase],
+    updates: List[Tuple[str, StatusEnum]],
+    db: AsyncSession = Depends(get_db),
+) -> int:
+    """
+    Persist terminal download statuses (Done/Failed) to the model table, keyed
+    by link. Uses a plain UPDATE so links without a matching DB row are a no-op
+    (never inserts new rows). Returns the number of update statements run.
+    """
+    if not updates:
+        return 0
+
+    for link, status in updates:
+        await db.execute(
+            update(model)
+            .where(model.link == link)
+            .values(status=status, updated_at=func.now())
+        )
+    await db.commit()
+    return len(updates)

@@ -1,14 +1,17 @@
 # src/services/downloader/core.py - Download queue with FCFS and configurable concurrency
 
+import asyncio
 import os
 import re
 import threading
 import time
 import uuid
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from src.core.config import get_active_download_limit, get_download_dir
+from src.models.base import StatusEnum
+from src.models.milfnut import MilfNut
 from src.services.downloader.hls import (
     DownloadCancelled,
     download_hls_parallel,
@@ -32,6 +35,20 @@ _controls: Dict[str, Dict[str, threading.Event]] = {}
 # Worker thread
 _worker_thread: Optional[threading.Thread] = None
 _worker_running = False
+
+# Site tables whose rows own download status. Terminal statuses (Done/Failed)
+# are persisted back to these tables so they survive a restart.
+_DOWNLOAD_MODELS = [MilfNut]
+
+# Thread-safe channel of (link, StatusEnum) terminal transitions to persist.
+_status_events: List[Tuple[str, StatusEnum]] = []
+_status_events_lock = threading.Lock()
+
+
+def record_status(url: str, status: StatusEnum) -> None:
+    """Mark a URL as having reached a terminal status; drained to the DB."""
+    with _status_events_lock:
+        _status_events.append((url, status))
 
 
 def _get_controls(download_id: str) -> Dict[str, threading.Event]:
@@ -297,6 +314,7 @@ def _download_worker(item: dict):
             _completed_downloads[item["id"]] = item
             _controls.pop(item["id"], None)
 
+        record_status(item["url"], StatusEnum.Done)
         print(f"✅ Downloaded: {title} -> {file_path}")
 
     except DownloadCancelled:
@@ -330,6 +348,7 @@ def _download_worker(item: dict):
             _failed_downloads[item["id"]] = item
             _controls.pop(item["id"], None)
 
+        record_status(item["url"], StatusEnum.Failed)
         print(f"❌ Download failed: {item['url']} - {e}")
 
 
@@ -337,6 +356,60 @@ def stop_worker():
     """Stop the worker thread."""
     global _worker_running
     _worker_running = False
+
+
+async def flush_status_events(db) -> int:
+    """
+    Drain any pending (link, status) transitions into the DB.
+    Returns the number of transitions processed. Separated from the loop so it
+    is directly testable; db is an AsyncSession (or stub in tests).
+    """
+    from src.services.crud.utils import update_statuses
+
+    with _status_events_lock:
+        events = _status_events[:]
+        if events:
+            del _status_events[:]
+
+    if not events:
+        return 0
+
+    for model in _DOWNLOAD_MODELS:
+        await update_statuses(model, events, db=db)
+    return len(events)
+
+
+async def drain_status_events() -> None:
+    """Background task: continuously persist terminal statuses to the DB."""
+    from src.db.database import AsyncSessionLocal
+
+    while True:
+        try:
+            async with AsyncSessionLocal() as db:
+                await flush_status_events(db)
+        except Exception as e:
+            print(f"⚠️ Status drain failed: {e}")
+        await asyncio.sleep(0.5)
+
+
+async def recover_pending_downloads() -> int:
+    """
+    Re-enqueue every Pending link from the site tables so downloads survive a
+    restart. Done/Failed rows are intentionally left alone.
+    """
+    from src.db.database import AsyncSessionLocal
+    from src.services.crud.utils import fetch_pending_links
+
+    recovered = 0
+    async with AsyncSessionLocal() as db:
+        for model in _DOWNLOAD_MODELS:
+            pending = await fetch_pending_links(model, db=db)
+            for link in pending:
+                add_to_queue(link)
+            recovered += len(pending)
+    if recovered:
+        print(f"♻️ Recovered {recovered} pending download(s) on startup.")
+    return recovered
 
 
 def pause_download(download_id: str) -> Optional[dict]:

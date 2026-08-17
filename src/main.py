@@ -1,5 +1,6 @@
 # main.py - FastAPI app entrypoint with async lifespan and basic metrics
 
+import asyncio
 import resource  # Standard lib for memory and CPU usage
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -11,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.database import AsyncSessionLocal, engine, get_db
+from src.services.downloader.core import drain_status_events, recover_pending_downloads
 from src.services.settings import load_into_memory
 
 # Import routers
@@ -29,11 +31,17 @@ async def lifespan(app: FastAPI):
     async with AsyncSessionLocal() as session:
         await load_into_memory(session)
 
+    # Re-enqueue URLs that were still Pending from a previous run, then keep a
+    # background task persisting terminal download statuses back to the DB.
+    await recover_pending_downloads()
+    status_drain_task = asyncio.create_task(drain_status_events())
+
     global start_time
     start_time = datetime.utcnow()
     print("🚀 App started!")
     yield
     # Shutdown: Clean up resources
+    status_drain_task.cancel()
     await engine.dispose()
     print("🔌 App shutdown - Engine disposed.")
 

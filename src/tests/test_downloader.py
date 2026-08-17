@@ -1,10 +1,19 @@
 """Tests for the DB-backed download add flow (single + bulk)."""
 
+import asyncio
+
 import pytest
 from fastapi import HTTPException
 
 import src.routers.downloader as dwn
-from src.services.downloader.core import add_to_queue, get_queue
+from src.services.downloader.core import (
+    add_to_queue,
+    flush_status_events,
+    get_queue,
+    record_status,
+    recover_pending_downloads,
+)
+from src.models.base import StatusEnum
 
 
 def _queue_item(url, status="queued", _id="dl-1"):
@@ -142,3 +151,177 @@ def test_add_to_queue_enqueues_item(monkeypatch):
     assert item["phase"] == "queued"
     assert item["id"]
     assert get_queue() and get_queue()[0]["url"] == "https://milfnut.com/v"
+
+
+# --- Terminal status persistence -------------------------------------------
+
+
+def test_record_status_appends_event(monkeypatch):
+    import src.services.downloader.core as core
+
+    core._status_events.clear()
+    record_status("https://milfnut.com/x", StatusEnum.Done)
+    assert core._status_events == [("https://milfnut.com/x", StatusEnum.Done)]
+
+
+def test_flush_status_events_calls_update_statuses(monkeypatch):
+    import src.services.downloader.core as core
+
+    core._status_events.clear()
+    record_status("https://milfnut.com/a", StatusEnum.Done)
+    record_status("https://milfnut.com/b", StatusEnum.Failed)
+
+    calls = []
+
+    async def fake_update_statuses(model, updates, db=None):
+        calls.append((model, updates))
+
+    monkeypatch.setattr(
+        "src.services.crud.utils.update_statuses", fake_update_statuses
+    )
+    processed = asyncio.run(flush_status_events(db=object()))
+    assert processed == 2
+    assert len(calls) == 1
+    _, updates = calls[0]
+    assert ("https://milfnut.com/a", StatusEnum.Done) in updates
+    assert ("https://milfnut.com/b", StatusEnum.Failed) in updates
+    assert core._status_events == []  # drained
+
+
+def test_worker_records_done_on_success(monkeypatch, tmp_path):
+    import src.services.downloader.core as core
+
+    core._status_events.clear()
+    core._active_downloads.clear()
+    core._controls.clear()
+
+    item = {
+        "id": "dl-ok",
+        "url": "https://milfnut.com/video-ok",
+        "title": "",
+        "status": "downloading",
+        "phase": "downloading",
+    }
+    core._active_downloads[item["id"]] = item
+
+    monkeypatch.setattr(
+        "src.services.downloader.core.extract_download_url",
+        lambda url: {"url": "https://cdn.example/hls.m3u8", "title": "Nice Video"},
+    )
+    monkeypatch.setattr(
+        "src.services.downloader.core.probe_stream_size",
+        lambda *a, **k: (1000, 1),
+    )
+    monkeypatch.setattr(
+        "src.services.downloader.core.download_hls_parallel",
+        lambda *a, **k: str(tmp_path / "Nice Video.mp4"),
+    )
+
+    core._download_worker(item)
+    assert item["status"] == "completed"
+    assert core._status_events == [
+        ("https://milfnut.com/video-ok", StatusEnum.Done)
+    ]
+
+
+def test_worker_records_failed_on_error(monkeypatch):
+    import src.services.downloader.core as core
+
+    core._status_events.clear()
+    core._active_downloads.clear()
+    core._controls.clear()
+
+    item = {
+        "id": "dl-err",
+        "url": "https://milfnut.com/video-err",
+        "title": "",
+        "status": "downloading",
+        "phase": "downloading",
+    }
+    core._active_downloads[item["id"]] = item
+
+    def boom(*a, **k):
+        raise RuntimeError("network broke")
+
+    monkeypatch.setattr(
+        "src.services.downloader.core.extract_download_url",
+        lambda url: {"url": "https://cdn.example/hls.m3u8", "title": "X"},
+    )
+    monkeypatch.setattr("src.services.downloader.core.probe_stream_size", boom)
+
+    core._download_worker(item)
+    assert item["status"] == "failed"
+    assert core._status_events == [
+        ("https://milfnut.com/video-err", StatusEnum.Failed)
+    ]
+
+
+def test_worker_stopped_records_nothing(monkeypatch):
+    from src.services.downloader.hls import DownloadCancelled
+    import src.services.downloader.core as core
+
+    core._status_events.clear()
+    core._active_downloads.clear()
+    core._controls.clear()
+
+    item = {
+        "id": "dl-stop",
+        "url": "https://milfnut.com/video-stop",
+        "title": "",
+        "status": "downloading",
+        "phase": "downloading",
+    }
+    core._active_downloads[item["id"]] = item
+
+    monkeypatch.setattr(
+        "src.services.downloader.core.extract_download_url",
+        lambda url: {"url": "https://cdn.example/hls.m3u8", "title": "X"},
+    )
+    monkeypatch.setattr(
+        "src.services.downloader.core.probe_stream_size",
+        lambda *a, **k: (1000, 1),
+    )
+    monkeypatch.setattr(
+        "src.services.downloader.core.download_hls_parallel",
+        lambda *a, **k: (_ for _ in ()).throw(DownloadCancelled()),
+    )
+
+    core._download_worker(item)
+    assert item["status"] == "stopped"
+    assert core._status_events == []  # stays Pending in the DB
+
+
+def test_recover_pending_downloads_enqueues_pending(monkeypatch):
+    import src.services.downloader.core as core
+
+    queued_urls = []
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    async def fake_fetch_pending(model, db=None):
+        return ["https://milfnut.com/p1", "https://milfnut.com/p2"]
+
+    def fake_add(url):
+        queued_urls.append(url)
+
+    monkeypatch.setattr(
+        "src.db.database.AsyncSessionLocal", lambda: FakeSession()
+    )
+    monkeypatch.setattr(
+        "src.services.crud.utils.fetch_pending_links", fake_fetch_pending
+    )
+    monkeypatch.setattr(
+        "src.services.downloader.core.add_to_queue", fake_add
+    )
+
+    recovered = asyncio.run(recover_pending_downloads())
+    assert recovered == 2
+    assert queued_urls == [
+        "https://milfnut.com/p1",
+        "https://milfnut.com/p2",
+    ]

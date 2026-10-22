@@ -53,6 +53,13 @@ SETTINGS: Dict[str, Dict[str, Any]] = {
         "default": os.getenv("PARALLEL_SEGMENTS", "16"),
         "label": "Parallel segments",
     },
+    "MAX_CONCURRENT_CONNECTIONS": {
+        "type": "int",
+        "min": 1,
+        "requires_restart": False,
+        "default": os.getenv("MAX_CONCURRENT_CONNECTIONS", "64"),
+        "label": "Max concurrent connections",
+    },
     "CRAWLER_MAX_PAGES": {
         "type": "int",
         "min": 1,
@@ -174,6 +181,10 @@ def get_active_download_limit() -> int:
 
 def get_parallel_segments() -> int:
     return int(get_setting("PARALLEL_SEGMENTS"))
+
+
+def get_max_concurrent_connections() -> int:
+    return int(get_setting("MAX_CONCURRENT_CONNECTIONS"))
 
 
 def get_crawler_max_pages() -> int:

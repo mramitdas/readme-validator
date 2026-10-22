@@ -14,8 +14,9 @@ SwiftGrab is a self-hosted batch downloader: you hand it URLs (one at a time, in
 - **Parallel segmented downloads** — files are fetched in configurable segments (`PARALLEL_SEGMENTS`) for maximum throughput, including HLS streams.
 - **Per-task controls** — pause, resume, or stop any individual download without disturbing the rest of the queue.
 - **Live progress** — per-task speed, downloaded bytes, total size, ETA, and phase, polled straight from the queue API.
-- **Pre-flight size probe** — checks remote file size before starting so oversized downloads fail fast instead of halfway through.
-- **Concurrency limit** — at most `ACTIVE_DOWNLOAD_LIMIT` downloads run at once; paused tasks release their slot immediately.
+- **Pre-flight size probe** — samples the stream's segments up front so the UI can show a total size and ETA while downloading.
+- **Integrity checks** — segments are retried on failure and every one must arrive intact; if the merged file comes out far smaller than measured, the task is marked `failed` instead of silently saving a truncated video.
+- **Concurrency limit** — at most `ACTIVE_DOWNLOAD_LIMIT` downloads run at once; paused tasks release their slot immediately, and total sockets are capped by `MAX_CONCURRENT_CONNECTIONS`.
 - **Durable queue** — downloads are persisted in PostgreSQL; anything still `Pending` when the server restarts is automatically re-enqueued on boot.
 - **Crawl-to-queue** — point the crawler at a listing or search page, and every URL it discovers is handed straight to the download queue.
 - **Runtime configuration** — change settings from the Settings page or the `/api/v1/config` API; no server restart required for most keys.
@@ -49,6 +50,7 @@ DATABASE_URL=postgresql+asyncpg://postgres:password@localhost:5432/SwiftGrab
 DOWNLOAD_DIR=$HOME/Downloads/SwiftGrab
 ACTIVE_DOWNLOAD_LIMIT=8
 PARALLEL_SEGMENTS=32
+MAX_CONCURRENT_CONNECTIONS=64
 CRAWLER_MAX_PAGES=10
 CRAWLER_MAX_URLS=100
 REQUEST_TIMEOUT=15
@@ -197,7 +199,7 @@ GET /api/v1/downloader/queue  ── polled by the frontend
 ```
 
 - **Startup:** settings are loaded into memory (DB values layered over env defaults), then any download still `Pending` is re-enqueued.
-- **Workers:** honor `ACTIVE_DOWNLOAD_LIMIT`, spawning `PARALLEL_SEGMENTS` segment tasks per file.
+- **Workers:** honor `ACTIVE_DOWNLOAD_LIMIT`, spawning `PARALLEL_SEGMENTS` segment tasks per file, trimmed further so total sockets stay under `MAX_CONCURRENT_CONNECTIONS`.
 - **Shutdown:** the status-drain task is cancelled and the engine disposed cleanly.
 
 The frontend is a TanStack Start/React 19 app (`frontend/`) using TanStack Router for the pages above and React Query for polling the queue.
@@ -212,6 +214,7 @@ Set these in `.env` at the repository root. Values are read at startup; most can
 | `DOWNLOAD_DIR` | `$HOME/Downloads/SwiftGrab` | Directory where completed files are written |
 | `ACTIVE_DOWNLOAD_LIMIT` | `8` | Maximum downloads running concurrently |
 | `PARALLEL_SEGMENTS` | `32` | Parallel segments per download |
+| `MAX_CONCURRENT_CONNECTIONS` | `64` | Global socket cap; segment workers per download shrink to stay under it |
 | `CRAWLER_MAX_PAGES` | `10` | Page ceiling for a crawl job |
 | `CRAWLER_MAX_URLS` | `100` | URL ceiling for a crawl job |
 | `REQUEST_TIMEOUT` | `15` | Outbound HTTP timeout, in seconds |

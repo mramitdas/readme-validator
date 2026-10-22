@@ -212,9 +212,14 @@ def test_worker_records_done_on_success(monkeypatch, tmp_path):
         "src.services.downloader.core.probe_stream_size",
         lambda *a, **k: (1000, 1),
     )
+
+    def fake_download(*a, **k):
+        path = tmp_path / "Nice Video.mp4"
+        path.write_bytes(b"x" * 1000)
+        return str(path)
+
     monkeypatch.setattr(
-        "src.services.downloader.core.download_hls_parallel",
-        lambda *a, **k: str(tmp_path / "Nice Video.mp4"),
+        "src.services.downloader.core.download_hls_parallel", fake_download
     )
 
     core._download_worker(item)
@@ -325,3 +330,105 @@ def test_recover_pending_downloads_enqueues_pending(monkeypatch):
         "https://milfnut.com/p1",
         "https://milfnut.com/p2",
     ]
+
+
+# --- Truncation guards ------------------------------------------------------
+
+
+def _prime_worker(core, monkeypatch, tmp_path, probe, download):
+    core._status_events.clear()
+    core._active_downloads.clear()
+    core._controls.clear()
+
+    item = {
+        "id": "dl-guard",
+        "url": "https://milfnut.com/video-guard",
+        "title": "",
+        "status": "downloading",
+        "phase": "downloading",
+    }
+    core._active_downloads[item["id"]] = item
+    monkeypatch.setattr(
+        "src.services.downloader.core.extract_download_url",
+        lambda url: {"url": "https://cdn.example/hls.m3u8", "title": "X"},
+    )
+    monkeypatch.setattr("src.services.downloader.core.probe_stream_size", probe)
+    monkeypatch.setattr("src.services.downloader.core.download_hls_parallel", download)
+    return item
+
+
+def test_worker_fails_when_output_smaller_than_probed_total(
+    monkeypatch, tmp_path
+):
+    import src.services.downloader.core as core
+
+    def fake_download(*a, **k):
+        path = tmp_path / "short.mp4"
+        path.write_bytes(b"x" * 100)
+        return str(path)
+
+    item = _prime_worker(
+        core,
+        monkeypatch,
+        tmp_path,
+        probe=lambda *a, **k: (1000, 1),
+        download=fake_download,
+    )
+
+    core._download_worker(item)
+
+    assert item["status"] == "failed"
+    assert "Truncated" in item["error"] or "bytes" in item["error"]
+    assert core._status_events == [
+        ("https://milfnut.com/video-guard", StatusEnum.Failed)
+    ]
+
+
+def test_worker_fails_when_output_file_missing(monkeypatch, tmp_path):
+    import src.services.downloader.core as core
+
+    item = _prime_worker(
+        core,
+        monkeypatch,
+        tmp_path,
+        probe=lambda *a, **k: (1000, 1),
+        download=lambda *a, **k: str(tmp_path / "never-written.mp4"),
+    )
+
+    core._download_worker(item)
+
+    assert item["status"] == "failed"
+    assert item["error"]
+
+
+def test_worker_caps_segment_workers_by_connection_budget(monkeypatch, tmp_path):
+    import src.services.downloader.core as core
+
+    captured = {}
+
+    def fake_download(url, path, **kwargs):
+        captured["max_workers"] = kwargs.get("max_workers")
+        out = tmp_path / "capped.mp4"
+        out.write_bytes(b"x" * 1000)
+        return str(out)
+
+    item = _prime_worker(
+        core,
+        monkeypatch,
+        tmp_path,
+        probe=lambda *a, **k: (1000, 1),
+        download=fake_download,
+    )
+    # item itself is one of the 8 active downloads.
+    for i in range(7):
+        core._active_downloads[f"other-{i}"] = {"status": "downloading"}
+
+    monkeypatch.setattr("src.services.downloader.core.get_parallel_segments", lambda: 32)
+    monkeypatch.setattr(
+        "src.services.downloader.core.get_max_concurrent_connections", lambda: 64
+    )
+
+    core._download_worker(item)
+
+    assert item["status"] == "completed"
+    assert captured["max_workers"] == 8

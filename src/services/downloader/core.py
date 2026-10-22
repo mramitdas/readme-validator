@@ -9,7 +9,12 @@ import uuid
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
-from src.core.config import get_active_download_limit, get_download_dir
+from src.core.config import (
+    get_active_download_limit,
+    get_download_dir,
+    get_max_concurrent_connections,
+    get_parallel_segments,
+)
 from src.models.base import StatusEnum
 from src.models.milfnut import MilfNut
 from src.services.downloader.hls import (
@@ -43,6 +48,14 @@ _DOWNLOAD_MODELS = [MilfNut]
 # Thread-safe channel of (link, StatusEnum) terminal transitions to persist.
 _status_events: List[Tuple[str, StatusEnum]] = []
 _status_events_lock = threading.Lock()
+
+# An output smaller than this fraction of the probed size is treated as a
+# truncated download rather than a completed one. Remuxing MPEG-TS to MP4
+# drops 5-21% of the raw segment bytes (measured locally), so the threshold
+# has to sit well below that. Segment-level checks in the hls module are the
+# exact guard; this only catches gross truncation, and a false "failed" on a
+# good file would be worse than a lenient pass.
+_MIN_OUTPUT_RATIO = 0.70
 
 
 def record_status(url: str, status: StatusEnum) -> None:
@@ -214,6 +227,32 @@ def _worker_loop():
             time.sleep(1)
 
 
+def _segment_budget() -> int:
+    """
+    Segment workers this download may use without blowing past the global
+    connection cap. 8 concurrent downloads at 32 segments each is 256 sockets,
+    which is enough to make an origin start dropping connections mid-body.
+    """
+    with _queue_lock:
+        active = sum(
+            1 for item in _active_downloads.values() if item.get("status") != "paused"
+        )
+    per_download = max(1, get_max_concurrent_connections() // max(1, active))
+    return max(1, min(get_parallel_segments(), per_download))
+
+
+def _verify_output(file_path: str, expected_bytes: int) -> None:
+    """Raise if the merged file is missing, empty, or clearly truncated."""
+    actual = os.path.getsize(file_path) if os.path.exists(file_path) else 0
+    if actual <= 0:
+        raise RuntimeError(f"Download produced no output file: {file_path}")
+    if expected_bytes > 0 and actual < expected_bytes * _MIN_OUTPUT_RATIO:
+        raise RuntimeError(
+            f"Truncated download: wrote {actual} bytes but measured "
+            f"{expected_bytes} bytes"
+        )
+
+
 def _update_progress(item: dict, completed: int, total: int, bytes_dl: int):
     """Update download progress for an item."""
     with _queue_lock:
@@ -293,10 +332,16 @@ def _download_worker(item: dict):
         file_path = download_hls_parallel(
             download_url,
             output_path,
+            max_workers=_segment_budget(),
             progress_callback=progress_cb,
             cancel_event=controls["cancel"],
             pause_event=controls["pause"],
         )
+
+        # A file that is missing, empty, or far smaller than the measured
+        # size means the stream was truncated — fail it rather than record
+        # a short file as a completed download.
+        _verify_output(file_path, total_bytes)
 
         # Update item as completed — only if this worker still owns the slot.
         # A stop (paused path) may have already moved the item out.

@@ -24,7 +24,9 @@ start_time: Optional[datetime] = None
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup: Create all tables via SQLAlchemy metadata (no Alembic needed)
-    Base.metadata.create_all(bind=engine)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    print("🚀 App started!")
 
     # Load persisted runtime settings (DB overrides on top of env defaults)
     async with AsyncSessionLocal() as session:

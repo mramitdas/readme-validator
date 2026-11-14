@@ -23,7 +23,9 @@ class ConfigItem(BaseModel):
     type: str
     group: str
     min: int | None = None
+    max: int | None = None
     step: int | None = None
+    unit: str | None = None
     requires_restart: bool
     label: str
 

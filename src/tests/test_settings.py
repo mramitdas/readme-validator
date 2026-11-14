@@ -12,10 +12,36 @@ import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from src.core.config import reset_setting
+from src.core.config import SETTINGS, reset_setting, segments_for_downloads
 from src.db.database import Base
 from src.models.setting import AppSetting
 from src.services.settings import load_all, reset_setting_value, update_settings
+
+
+def test_every_default_lands_on_its_step_grid():
+    """A slider snaps to the nearest grid point, so min must sit on the grid.
+
+    Otherwise the stored default is not reachable and the first drag nudges
+    the value to a different number.
+    """
+    for key, meta in SETTINGS.items():
+        if meta["type"] != "int":
+            continue
+        minimum = meta["min"]
+        step = meta["step"]
+        for value in (meta["default"],):
+            offset = (int(value) - minimum) % step
+            assert offset == 0, f"{key}: default {value} is off the {step}-grid from {minimum}"
+
+
+def test_segments_for_downloads_splits_the_connection_cap():
+    # The cap is divided across the files running at once, then the
+    # per-file segment setting caps it further.
+    assert segments_for_downloads(32, 64, 8) == 8
+    assert segments_for_downloads(32, 64, 1) == 32
+    assert segments_for_downloads(32, 64, 2) == 32
+    assert segments_for_downloads(16, 64, 8) == 8
+    assert segments_for_downloads(1, 1, 4) == 1
 
 
 @pytest_asyncio.fixture

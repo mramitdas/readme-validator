@@ -42,7 +42,9 @@ export interface ConfigItem {
   type: "str" | "int";
   group: string;
   min?: number | null;
+  max?: number | null;
   step?: number | null;
+  unit?: string | null;
   requires_restart: boolean;
   label: string;
 }

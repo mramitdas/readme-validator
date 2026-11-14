@@ -14,6 +14,7 @@ from src.core.config import (
     get_download_dir,
     get_max_concurrent_connections,
     get_parallel_segments,
+    segments_for_downloads,
 )
 from src.models.base import StatusEnum
 from src.models.milfnut import MilfNut
@@ -237,8 +238,9 @@ def _segment_budget() -> int:
         active = sum(
             1 for item in _active_downloads.values() if item.get("status") != "paused"
         )
-    per_download = max(1, get_max_concurrent_connections() // max(1, active))
-    return max(1, min(get_parallel_segments(), per_download))
+    return segments_for_downloads(
+        get_parallel_segments(), get_max_concurrent_connections(), active
+    )
 
 
 def _verify_output(file_path: str, expected_bytes: int) -> None:

@@ -35,34 +35,40 @@ _USER_AGENT_DEFAULT = (
 SETTINGS: Dict[str, Dict[str, Any]] = {
     "DOWNLOAD_DIR": {
         "type": "str",
-        "group": "downloads",
+        "group": "storage",
         "requires_restart": False,
         "default": os.getenv("DOWNLOAD_DIR", _DOWNLOAD_DIR_DEFAULT),
         "label": "Download directory",
     },
     "ACTIVE_DOWNLOAD_LIMIT": {
         "type": "int",
-        "group": "downloads",
+        "group": "performance",
         "min": 1,
         "step": 1,
+        "max": 32,
+        "unit": "files",
         "requires_restart": False,
         "default": os.getenv("ACTIVE_DOWNLOAD_LIMIT", "2"),
         "label": "Active download limit",
     },
     "PARALLEL_SEGMENTS": {
         "type": "int",
-        "group": "downloads",
-        "min": 1,
+        "group": "performance",
+        "min": 4,
         "step": 4,
+        "max": 64,
+        "unit": "segments",
         "requires_restart": False,
         "default": os.getenv("PARALLEL_SEGMENTS", "16"),
         "label": "Parallel segments",
     },
     "MAX_CONCURRENT_CONNECTIONS": {
         "type": "int",
-        "group": "network",
-        "min": 1,
+        "group": "performance",
+        "min": 8,
         "step": 8,
+        "max": 256,
+        "unit": "sockets",
         "requires_restart": False,
         "default": os.getenv("MAX_CONCURRENT_CONNECTIONS", "64"),
         "label": "Max concurrent connections",
@@ -70,8 +76,10 @@ SETTINGS: Dict[str, Dict[str, Any]] = {
     "REQUEST_TIMEOUT": {
         "type": "int",
         "group": "network",
-        "min": 1,
+        "min": 5,
         "step": 5,
+        "max": 120,
+        "unit": "s",
         "requires_restart": False,
         "default": os.getenv("REQUEST_TIMEOUT", "15"),
         "label": "Request timeout (s)",
@@ -86,8 +94,10 @@ SETTINGS: Dict[str, Dict[str, Any]] = {
     "CRAWLER_MAX_PAGES": {
         "type": "int",
         "group": "crawler",
-        "min": 1,
+        "min": 5,
         "step": 5,
+        "max": 100,
+        "unit": "pages",
         "requires_restart": False,
         "default": os.getenv("CRAWLER_MAX_PAGES", "20"),
         "label": "Crawler max pages",
@@ -95,8 +105,10 @@ SETTINGS: Dict[str, Dict[str, Any]] = {
     "CRAWLER_MAX_URLS": {
         "type": "int",
         "group": "crawler",
-        "min": 1,
+        "min": 10,
         "step": 10,
+        "max": 1000,
+        "unit": "urls",
         "requires_restart": False,
         "default": os.getenv("CRAWLER_MAX_URLS", "100"),
         "label": "Crawler max URLs",
@@ -142,12 +154,24 @@ def get_all_settings() -> List[Dict[str, Any]]:
                 "type": meta["type"],
                 "group": meta.get("group", "other"),
                 "min": meta.get("min"),
+                "max": meta.get("max"),
                 "step": meta.get("step"),
+                "unit": meta.get("unit"),
                 "requires_restart": meta["requires_restart"],
                 "label": meta["label"],
             }
         )
     return result
+
+
+def segments_for_downloads(segments: int, connection_cap: int, active: int) -> int:
+    """Segment workers one download may use.
+
+    The global connection cap is split across the downloads running at the
+    same time, then the per-file segment setting caps it further.
+    """
+    per_download = max(1, connection_cap // max(1, active))
+    return max(1, min(segments, per_download))
 
 
 def apply_settings(overrides: Dict[str, str]) -> None:

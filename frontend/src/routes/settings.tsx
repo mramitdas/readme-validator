@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Minus, Plus, RotateCcw, Save } from "lucide-react";
+import { RotateCcw, Save, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
+import { Slider } from "@/components/ui/slider";
 import { useTheme } from "@/hooks/use-theme";
 import {
   fetchConfig,
@@ -18,25 +18,20 @@ export const Route = createFileRoute("/settings")({
   component: SettingsPage,
 });
 
-// Panel order and headings. The backend tags every setting with a `group`,
+// Section order and headings. The backend tags every setting with a `group`,
 // so a setting added there shows up here automatically.
-const GROUPS = [
-  { id: "downloads", title: "Downloads" },
+const SECTIONS = [
+  { id: "storage", title: "Storage" },
+  { id: "performance", title: "Performance" },
   { id: "network", title: "Network" },
   { id: "crawler", title: "Crawler" },
 ];
 
-// Short explanation under each field label.
-const HINTS: Record<string, string> = {
-  DOWNLOAD_DIR: "where finished files are written",
-  ACTIVE_DOWNLOAD_LIMIT: "files at once",
-  PARALLEL_SEGMENTS: "segments per file",
-  MAX_CONCURRENT_CONNECTIONS: "global socket cap",
-  REQUEST_TIMEOUT: "seconds per request",
-  USER_AGENT: "sent with every outbound request",
-  CRAWLER_MAX_PAGES: "pages per crawl",
-  CRAWLER_MAX_URLS: "urls per crawl",
-};
+const PERFORMANCE_KEYS = [
+  "ACTIVE_DOWNLOAD_LIMIT",
+  "PARALLEL_SEGMENTS",
+  "MAX_CONCURRENT_CONNECTIONS",
+];
 
 function SettingsPage() {
   const { theme, setTheme } = useTheme();
@@ -65,28 +60,35 @@ function SettingsPage() {
     };
   }, []);
 
-  const byKey = useMemo(() => {
-    const map = new Map<string, ConfigItem>();
-    config.forEach((item) => map.set(item.key, item));
-    return map;
-  }, [config]);
-
   const savedByKey = useMemo(() => {
     const map = new Map<string, ConfigItem>();
     saved.forEach((item) => map.set(item.key, item));
     return map;
   }, [saved]);
 
-  const dirty = config.some((item) => {
-    const previous = savedByKey.get(item.key);
-    return previous ? previous.value !== item.value : false;
-  });
-
-  const anyOverridden = config.some((item) => item.value !== item.default);
+  const pending = useMemo(
+    () =>
+      config.filter((item) => {
+        const previous = savedByKey.get(item.key);
+        return previous ? previous.value !== item.value : false;
+      }),
+    [config, savedByKey],
+  );
+  const dirty = pending.length > 0;
 
   const updateItem = (key: string, value: string) => {
     setConfig((prev) => prev.map((item) => (item.key === key ? { ...item, value } : item)));
   };
+
+  // Warn before a reload or tab close would drop unsaved edits.
+  useEffect(() => {
+    if (!dirty) return;
+    const handler = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [dirty]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -94,11 +96,8 @@ function SettingsPage() {
       // Only send what actually changed, so app_settings keeps holding
       // overrides rather than a row per setting.
       const updates: Record<string, string> = {};
-      config.forEach((item) => {
-        const previous = savedByKey.get(item.key);
-        if (previous && previous.value !== item.value) {
-          updates[item.key] = item.value;
-        }
+      pending.forEach((item) => {
+        updates[item.key] = item.value;
       });
       const data = await updateConfig(updates);
       const items = data.settings ?? [];
@@ -112,38 +111,23 @@ function SettingsPage() {
     }
   };
 
-  const handleResetAll = async () => {
-    setSaving(true);
-    try {
-      const overridden = config.filter((item) => item.value !== item.default);
-      for (const item of overridden) {
-        await resetConfigSetting(item.key);
-      }
-      const data = await fetchConfig();
-      const items = data.settings ?? [];
-      setConfig(items);
-      setSaved(items);
-      toast.success("Settings reset to defaults");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to reset settings");
-    } finally {
-      setSaving(false);
-    }
+  const handleDiscard = () => {
+    setConfig(saved);
+    toast("Changes discarded");
   };
 
-  const handleResetOne = async (key: string) => {
-    try {
-      const data = await resetConfigSetting(key);
-      const items = data.settings ?? [];
-      setConfig(items);
-      setSaved(items);
-      toast.success("Setting reset to default");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to reset setting");
-    }
+  const handleResetAll = () => {
+    // Stage every field back to its default; Save persists them.
+    setConfig((prev) => prev.map((item) => ({ ...item, value: item.default })));
   };
 
-  const advanced = byKey.get("DATABASE_URL");
+  const handleResetOne = (key: string) => {
+    setConfig((prev) =>
+      prev.map((item) => (item.key === key ? { ...item, value: item.default } : item)),
+    );
+  };
+
+  const advanced = config.find((item) => item.key === "DATABASE_URL");
   const editable = config.filter((item) => item.key !== "DATABASE_URL");
 
   return (
@@ -152,15 +136,12 @@ function SettingsPage() {
       subtitle="Manage your app"
       actions={
         <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={saving || !anyOverridden}
-            onClick={handleResetAll}
-          >
-            <RotateCcw className="mr-2 h-4 w-4" />
-            Reset all
-          </Button>
+          {dirty && (
+            <Button type="button" variant="ghost" onClick={handleDiscard} disabled={saving}>
+              <Undo2 className="mr-2 h-4 w-4" />
+              Discard
+            </Button>
+          )}
           <Button type="button" disabled={saving || !dirty} onClick={handleSave}>
             <Save className="mr-2 h-4 w-4" />
             {saving ? "Saving…" : "Save"}
@@ -168,38 +149,49 @@ function SettingsPage() {
         </div>
       }
     >
-      <div className="mx-auto max-w-3xl space-y-4">
+      <div className="mx-auto max-w-2xl">
         {loading ? (
           <div className="panel p-5">
             <p className="text-sm text-muted-foreground">Loading…</p>
           </div>
         ) : (
-          <>
-            {GROUPS.map((group) => {
-              const items = editable.filter((item) => item.group === group.id);
+          <div className="divide-y divide-border">
+            {SECTIONS.map((section) => {
+              const items = editable.filter((item) => item.group === section.id);
               if (items.length === 0) return null;
               return (
-                <section key={group.id} className="panel p-5">
-                  <h2 className="label-mono">{group.title}</h2>
-                  <div className="mt-4 grid gap-5 sm:grid-cols-2">
-                    {items.map((item) => (
-                      <SettingsField
-                        key={item.key}
-                        item={item}
-                        dirty={savedByKey.get(item.key)?.value !== item.value}
-                        onChange={updateItem}
-                        onReset={() => handleResetOne(item.key)}
-                      />
-                    ))}
+                <section key={section.id} className="py-6 first:pt-0">
+                  <h2 className="text-base font-medium">{section.title}</h2>
+                  <div className="mt-1 space-y-1">
+                    {items.map((item) =>
+                      item.type === "int" ? (
+                        <NumberRow
+                          key={item.key}
+                          item={item}
+                          original={savedByKey.get(item.key)?.value}
+                          onChange={updateItem}
+                          onReset={handleResetOne}
+                        />
+                      ) : (
+                        <TextRow
+                          key={item.key}
+                          item={item}
+                          original={savedByKey.get(item.key)?.value}
+                          onChange={updateItem}
+                          onReset={handleResetOne}
+                        />
+                      ),
+                    )}
                   </div>
+                  {section.id === "performance" && <BudgetNote config={config} />}
                 </section>
               );
             })}
 
-            <section className="panel p-5">
-              <h2 className="label-mono">Appearance</h2>
-              <div className="mt-4 flex items-center gap-3">
-                <span className="text-sm">Theme</span>
+            <section className="py-6">
+              <h2 className="text-base font-medium">Appearance</h2>
+              <div className="mt-3 flex items-center gap-3">
+                <span className="text-sm text-muted-foreground">Theme</span>
                 <div className="inline-flex rounded-lg border border-border p-0.5">
                   {(["light", "dark"] as const).map((option) => (
                     <button
@@ -207,12 +199,11 @@ function SettingsPage() {
                       type="button"
                       onClick={() => setTheme(option)}
                       aria-pressed={theme === option}
-                      className={cn(
-                        "rounded-md px-3 py-1 text-sm capitalize transition-colors",
+                      className={
                         theme === option
-                          ? "bg-primary text-primary-foreground"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
+                          ? "rounded-md bg-primary px-3 py-1 text-sm capitalize text-primary-foreground"
+                          : "rounded-md px-3 py-1 text-sm capitalize text-muted-foreground hover:text-foreground"
+                      }
                     >
                       {option}
                     </button>
@@ -222,118 +213,189 @@ function SettingsPage() {
             </section>
 
             {advanced && (
-              <section className="panel p-5">
-                <h2 className="label-mono">Advanced</h2>
-                <div className="mt-4 space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm">Database URL</span>
-                    <span className="label-mono">restart required</span>
-                  </div>
-                  <Input value={advanced.value} readOnly className="font-mono text-xs" />
+              <section className="py-6">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="text-base font-medium">Advanced</h2>
+                  <span className="text-xs uppercase tracking-wide text-muted-foreground">
+                    restart required
+                  </span>
                 </div>
+                <p className="mt-2 font-mono text-xs text-muted-foreground">
+                  {advanced.value}
+                </p>
               </section>
             )}
-
-            <p className="px-1 pt-1 text-xs text-muted-foreground">
-              SwiftGrab v0.1.0 · FastAPI + SQLite + React 19
-            </p>
-          </>
+          </div>
         )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border py-5">
+          <p className="text-xs text-muted-foreground">
+            SwiftGrab v0.1.0 · FastAPI + SQLite + React 19
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleResetAll}
+            disabled={saving || !config.some((item) => item.value !== item.default)}
+          >
+            <RotateCcw className="mr-2 h-3.5 w-3.5" />
+            Reset all to defaults
+          </Button>
+        </div>
       </div>
     </AppShell>
   );
 }
 
-function SettingsField({
+/**
+ * Explains what the three performance numbers actually mean together: the
+ * connection cap is split across the files running at once, which can trim
+ * the requested segment count. Mirrors `segments_for_downloads` in
+ * src/core/config.py.
+ */
+function BudgetNote({ config }: { config: ConfigItem[] }) {
+  const read = (key: string) => {
+    const item = config.find((entry) => entry.key === key);
+    const parsed = item ? parseInt(item.value, 10) : NaN;
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+
+  const files = read("ACTIVE_DOWNLOAD_LIMIT");
+  const requested = read("PARALLEL_SEGMENTS");
+  const cap = read("MAX_CONCURRENT_CONNECTIONS");
+  if (!files || !requested || !cap) return null;
+
+  const perFile = Math.max(1, Math.min(requested, Math.floor(cap / files)));
+  const total = perFile * files;
+  const trimmed = perFile < requested;
+
+  return (
+    <div className="mt-4 rounded-lg border border-border bg-surface px-4 py-3">
+      <p className="font-mono text-sm">
+        {files} {files === 1 ? "file" : "files"} × {perFile}{" "}
+        {perFile === 1 ? "segment" : "segments"} = {total} sockets
+      </p>
+      <p className="mt-1 text-xs text-muted-foreground">
+        {trimmed
+          ? `The ${cap}-socket cap trims your ${requested} segments per file down to ${perFile}.`
+          : `Within the ${cap}-socket cap.`}
+      </p>
+    </div>
+  );
+}
+
+function NumberRow({
   item,
-  dirty,
+  original,
   onChange,
   onReset,
 }: {
   item: ConfigItem;
-  dirty: boolean;
+  original?: string;
   onChange: (key: string, value: string) => void;
-  onReset: () => void;
+  onReset: (key: string) => void;
 }) {
-  const isNumber = item.type === "int";
-  const modified = item.value !== item.default;
-  const step = item.step ?? 1;
-  const min = item.min ?? 0;
-  const hint = HINTS[item.key];
-
-  const bump = (delta: number) => {
-    const current = parseInt(item.value, 10);
-    const base = Number.isNaN(current) ? min : current;
-    const next = Math.max(min, base + delta * step);
-    onChange(item.key, String(next));
-  };
+  const min = item.min ?? 1;
+  const max = item.max ?? 100;
+  const parsed = parseInt(item.value, 10);
+  const current = Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : min;
+  const modified = original !== undefined && original !== item.value;
 
   return (
-    <div className={cn("space-y-1", !isNumber && "sm:col-span-2")}>
-      <div className="flex items-center gap-2">
-        {dirty && <span aria-label="Modified" className="h-1.5 w-1.5 rounded-full bg-warning" />}
+    <div className="py-3.5">
+      <div className="flex items-baseline justify-between gap-4">
         <label htmlFor={`config-${item.key}`} className="text-sm">
           {item.label}
         </label>
+        <div className="flex items-baseline gap-1.5">
+          <input
+            id={`config-${item.key}`}
+            name={`config-${item.key}`}
+            type="number"
+            inputMode="numeric"
+            value={item.value}
+            min={min}
+            max={max}
+            step={item.step ?? 1}
+            onChange={(event) => onChange(item.key, event.target.value)}
+            className="w-14 border-0 bg-transparent p-0 text-right font-mono text-sm tabular-nums focus-visible:outline-none focus-visible:ring-0"
+          />
+          <span className="w-12 text-xs text-muted-foreground">{item.unit}</span>
+          {modified && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6"
+              aria-label={`Reset ${item.label} to default`}
+              title="Reset to default"
+              onClick={() => onReset(item.key)}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </Button>
+          )}
+        </div>
       </div>
-      <div className="flex items-center gap-2">
-        {isNumber ? (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label={`Decrease ${item.label}`}
-              onClick={() => bump(-1)}
-              disabled={parseInt(item.value, 10) <= min}
-            >
-              <Minus className="h-4 w-4" />
-            </Button>
-            <Input
-              id={`config-${item.key}`}
-              name={`config-${item.key}`}
-              type="number"
-              inputMode="numeric"
-              value={item.value}
-              min={min}
-              onChange={(e) => onChange(item.key, e.target.value)}
-              className="min-w-0 flex-1 font-mono"
-            />
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label={`Increase ${item.label}`}
-              onClick={() => bump(1)}
-            >
-              <Plus className="h-4 w-4" />
-            </Button>
-          </>
-        ) : (
-          <>
-            <Input
-              id={`config-${item.key}`}
-              name={`config-${item.key}`}
-              value={item.value}
-              onChange={(e) => onChange(item.key, e.target.value)}
-              className="min-w-0 flex-1 font-mono text-xs"
-            />
-          </>
-        )}
+      <Slider
+        className="mt-3"
+        value={[current]}
+        min={min}
+        max={max}
+        step={item.step ?? 1}
+        thumbAriaLabel={item.label}
+        onValueChange={([value]) => onChange(item.key, String(value))}
+      />
+      {modified && (
+        <p className="mt-1.5 text-xs text-muted-foreground">default {item.default}</p>
+      )}
+    </div>
+  );
+}
+
+function TextRow({
+  item,
+  original,
+  onChange,
+  onReset,
+}: {
+  item: ConfigItem;
+  original?: string;
+  onChange: (key: string, value: string) => void;
+  onReset: (key: string) => void;
+}) {
+  const modified = original !== undefined && original !== item.value;
+
+  return (
+    <div className="py-3.5">
+      <div className="flex items-baseline justify-between gap-4">
+        <label htmlFor={`config-${item.key}`} className="text-sm">
+          {item.label}
+        </label>
         {modified && (
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="icon"
+            className="h-6 w-6"
             aria-label={`Reset ${item.label} to default`}
             title="Reset to default"
-            onClick={onReset}
+            onClick={() => onReset(item.key)}
           >
-            <RotateCcw className="h-4 w-4" />
+            <RotateCcw className="h-3.5 w-3.5" />
           </Button>
         )}
       </div>
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      <Input
+        id={`config-${item.key}`}
+        name={`config-${item.key}`}
+        value={item.value}
+        onChange={(event) => onChange(item.key, event.target.value)}
+        className="mt-2 font-mono text-xs"
+      />
+      {modified && (
+        <p className="mt-1.5 text-xs text-muted-foreground">default {item.default}</p>
+      )}
     </div>
   );
 }

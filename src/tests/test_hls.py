@@ -57,9 +57,17 @@ class _Handler(BaseHTTPRequestHandler):
         self.close_connection = True
 
 
+class _CDNServer(ThreadingHTTPServer):
+    # socketserver defaults to a listen backlog of 5, which is too small for
+    # the probe test that fires 12 concurrent HEAD requests - the surplus
+    # connections get refused and the request never reaches the handler.
+    request_queue_size = 128
+    daemon_threads = True
+
+
 @pytest.fixture(scope="module")
 def cdn():
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    server = _CDNServer(("127.0.0.1", 0), _Handler)
     server.routes = {}
     server.hits = []
     thread = threading.Thread(target=server.serve_forever, daemon=True)

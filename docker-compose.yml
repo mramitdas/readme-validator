@@ -1,0 +1,40 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    image: swiftgrab-backend:latest
+    container_name: swiftgrab-backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: sqlite+aiosqlite:///./data/swiftgrab.db
+      DOWNLOAD_DIR: /app/data/downloads
+      ACTIVE_DOWNLOAD_LIMIT: "8"
+      PARALLEL_SEGMENTS: "32"
+      MAX_CONCURRENT_CONNECTIONS: "64"
+      CRAWLER_MAX_PAGES: "10"
+      CRAWLER_MAX_URLS: "100"
+      REQUEST_TIMEOUT: "15"
+    volumes:
+      # SQLite DB + downloaded media persist across rebuilds.
+      - swiftgrab-data:/app/data
+    expose:
+      - "8000"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+      args:
+        VITE_API_BASE_URL: ""
+    image: swiftgrab-frontend:latest
+    container_name: swiftgrab-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "8080:80"
+
+volumes:
+  swiftgrab-data:

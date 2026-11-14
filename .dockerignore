@@ -1,0 +1,17 @@
+.git
+.gitignore
+.vite
+.env
+env
+node_modules
+**/node_modules
+**/.output
+**/dist
+**/.tanstack
+**/.wrangler
+**/.lovable
+frontend/.env
+frontend/.env.example
+swiftgrab.db
+*.md
+docs

@@ -7,28 +7,61 @@
 
 **SwiftGrab: The lightning-fast downloader that snatches files from the web in a flash, turning endless waits into instant wins. Perfect for binge-downloading videos, docs, or datasets without the buffer blues—grab, save, and scroll on!**
 
-SwiftGrab is a self-hosted batch downloader: you hand it URLs (one at a time, in bulk, or by crawling a site), and it queues, downloads, and tracks them in parallel with live progress. It ships with a FastAPI backend, a PostgreSQL-backed job queue, and a React web UI for watching and controlling everything from your browser.
+SwiftGrab is a self-hosted batch downloader: you hand it URLs (one at a time, in bulk, or by crawling a site), and it queues, downloads, and tracks them in parallel with live progress. It ships with a FastAPI backend, a SQLite-backed job queue, and an installable React web app (PWA) for watching and controlling everything from your browser.
 
 ## Features
 
+- **Installable web app (PWA)** — install it from the browser ("Add to Home Screen") and it runs as a standalone app, no browser chrome.
+- **Offline viewing** — the app shell and your completed downloads stay viewable with no network connection.
 - **Parallel segmented downloads** — files are fetched in configurable segments (`PARALLEL_SEGMENTS`) for maximum throughput, including HLS streams.
 - **Per-task controls** — pause, resume, or stop any individual download without disturbing the rest of the queue.
 - **Live progress** — per-task speed, downloaded bytes, total size, ETA, and phase, polled straight from the queue API.
+- **Download-complete notifications** — the browser tells you when a download finishes, even if the tab is in the background.
 - **Pre-flight size probe** — samples the stream's segments up front so the UI can show a total size and ETA while downloading.
 - **Integrity checks** — segments are retried on failure and every one must arrive intact; if the merged file comes out far smaller than measured, the task is marked `failed` instead of silently saving a truncated video.
 - **Concurrency limit** — at most `ACTIVE_DOWNLOAD_LIMIT` downloads run at once; paused tasks release their slot immediately, and total sockets are capped by `MAX_CONCURRENT_CONNECTIONS`.
-- **Durable queue** — downloads are persisted in PostgreSQL; anything still `Pending` when the server restarts is automatically re-enqueued on boot.
+- **Durable queue** — downloads are persisted in SQLite; anything still `Pending` when the server restarts is automatically re-enqueued on boot.
 - **Crawl-to-queue** — point the crawler at a listing or search page, and every URL it discovers is handed straight to the download queue.
 - **Runtime configuration** — change settings from the Settings page or the `/api/v1/config` API; no server restart required for most keys.
 - **Light and dark themes** — the UI ships both, with a preference persisted in the browser.
 
 ## Requirements
 
-- Python 3.11+
-- PostgreSQL 14+
-- Node.js 20+ and npm
+### With Docker (recommended)
 
-## Quick Start
+- Docker 24+ and Docker Compose v2
+
+### Without Docker
+
+- Python 3.11+
+- Node.js 20+ and npm
+- FFmpeg (used to remux downloaded segments into the final file)
+
+## Quick Start (Docker)
+
+```bash
+git clone <this-repository-url>
+cd SwiftGrab
+
+make up
+```
+
+That builds both images and starts the stack. Open **http://localhost:8080**.
+
+To install it as a standalone app, open that URL in Chrome/Edge and choose **Install SwiftGrab** from the address bar (or *Add to Home Screen* on mobile/Safari). It then launches in its own window and keeps working offline.
+
+| Command | What it does |
+| --- | --- |
+| `make up` | Build and start everything |
+| `make down` | Stop everything |
+| `make restart` | Restart everything |
+| `make logs` | Follow container logs |
+| `make status` | Show container status |
+| `make clean` | Stop, remove volumes and images |
+
+The SQLite database and all downloaded media live in the `swiftgrab-data` Docker volume, so they survive rebuilds and restarts. Downloaded files land in `/app/data/downloads` inside the container.
+
+## Quick Start (native)
 
 ### 1. Backend
 
@@ -60,7 +93,7 @@ USER_AGENT="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (
 Every variable is described in [Configuration](#configuration).
 
 
-### 4. Run the API
+### 3. Run the API
 
 ```bash
 PYTHONPATH=src uvicorn main:app --reload
@@ -70,7 +103,7 @@ Run this from the repository root. The API listens on `http://localhost:8000`, w
 
 > The `PYTHONPATH=src` prefix is required — the app modules live under `src/` while the entrypoint imports them as `src.*`.
 
-### 5. Run the web UI
+### 4. Run the web UI
 
 In a second terminal:
 
@@ -185,7 +218,7 @@ Services ─────────── src/services/      downloader: segmen
                                         settings: runtime config, DB overrides
         │
         ▼
-PostgreSQL ────────── src/db/, src/models/   queue rows · site tables · settings
+SQLite ───────────── src/db/, src/models/   queue rows · downloads table · settings
         │                ▲
         │                └── status events drained to the DB by a background task
         ▼
@@ -220,24 +253,32 @@ Settings marked `requires_restart` in `GET /api/v1/config` need a server restart
 
 ```
 SwiftGrab/
-├── docs/                 # Sphinx-style docs
-├── frontend/               # React 19 + TanStack Start UI
-│   └── src/routes/       # dashboard, downloads, tasks, crawler, settings
-├── requirements/           # base.txt, dev.txt, prod.txt
+├── docker/
+│   └── nginx.conf           # serves the PWA and proxies /api to the backend
+├── docs/                    # Sphinx-style docs
+├── frontend/                # React 19 + TanStack Start UI (PWA)
+│   ├── public/icons/        # PWA icons (72 → 512, maskable)
+│   ├── scripts/build-sw.mjs # regenerates sw.js after the SPA prerender
+│   └── src/routes/          # dashboard, downloads, tasks, crawler, settings
+├── requirements/             # base.txt, dev.txt, prod.txt
 ├── src/
-│   ├── main.py             # FastAPI entrypoint, lifespan, health check
-│   ├── routers/          # /api/v1: config, crawler, downloader, video
+│   ├── main.py              # FastAPI entrypoint, lifespan, health check
+│   ├── routers/             # /api/v1: config, crawler, downloader, video
 │   ├── services/
-│   │   ├── crawler/      # site discovery → queue handoff
-│   │   ├── downloader/   # worker, segment/HLS fetch, status events
-│   │   ├── crud/         # persistence helpers
-│   │   └── settings.py   # env defaults + DB overrides
-│   ├── db/               # engine, session, get_db dependency
-│   ├── models/           # SQLAlchemy models
-│   ├── schemas/          # Pydantic request/response contracts
-│   └── tests/            # pytest suite
-├── .env                  # local secrets/config (gitignored)
-└── setup.sh              # creates env/ and installs dev requirements
+│   │   ├── crawler/         # site discovery → queue handoff
+│   │   ├── downloader/      # worker, segment/HLS fetch, status events
+│   │   ├── crud/            # persistence helpers
+│   │   └── settings.py      # env defaults + DB overrides
+│   ├── db/                  # engine, session, get_db dependency
+│   ├── models/              # SQLAlchemy models
+│   ├── schemas/             # Pydantic request/response contracts
+│   └── tests/               # pytest suite
+├── Dockerfile.backend       # FastAPI + FFmpeg image
+├── Dockerfile.frontend      # static PWA build served by nginx
+├── docker-compose.yml       # wires both together
+├── Makefile                 # make up / down / logs / status
+├── .env                     # local secrets/config (gitignored)
+└── setup.sh                 # creates env/ and installs dev requirements
 ```
 
 ## Testing

@@ -1,19 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { RotateCcw, Save } from "lucide-react";
+import { Minus, Plus, RotateCcw, Save } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/hooks/use-theme";
 import {
   fetchConfig,
-  getApiBaseUrl,
-  resetApiBaseUrl,
   resetConfigSetting,
-  setApiBaseUrl,
   updateConfig,
   type ConfigItem,
 } from "@/lib/api";
@@ -22,10 +18,30 @@ export const Route = createFileRoute("/settings")({
   component: SettingsPage,
 });
 
+// Panel order and headings. The backend tags every setting with a `group`,
+// so a setting added there shows up here automatically.
+const GROUPS = [
+  { id: "downloads", title: "Downloads" },
+  { id: "network", title: "Network" },
+  { id: "crawler", title: "Crawler" },
+];
+
+// Short explanation under each field label.
+const HINTS: Record<string, string> = {
+  DOWNLOAD_DIR: "where finished files are written",
+  ACTIVE_DOWNLOAD_LIMIT: "files at once",
+  PARALLEL_SEGMENTS: "segments per file",
+  MAX_CONCURRENT_CONNECTIONS: "global socket cap",
+  REQUEST_TIMEOUT: "seconds per request",
+  USER_AGENT: "sent with every outbound request",
+  CRAWLER_MAX_PAGES: "pages per crawl",
+  CRAWLER_MAX_URLS: "urls per crawl",
+};
+
 function SettingsPage() {
-  const { theme, toggleTheme } = useTheme();
-  const [apiBase, setApiBase] = useState(getApiBaseUrl());
+  const { theme, setTheme } = useTheme();
   const [config, setConfig] = useState<ConfigItem[]>([]);
+  const [saved, setSaved] = useState<ConfigItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -33,7 +49,10 @@ function SettingsPage() {
     let cancelled = false;
     fetchConfig()
       .then((data) => {
-        if (!cancelled) setConfig(data.settings ?? []);
+        if (cancelled) return;
+        const items = data.settings ?? [];
+        setConfig(items);
+        setSaved(items);
       })
       .catch(() => {
         if (!cancelled) toast.error("Couldn't load backend settings");
@@ -46,178 +65,262 @@ function SettingsPage() {
     };
   }, []);
 
+  const byKey = useMemo(() => {
+    const map = new Map<string, ConfigItem>();
+    config.forEach((item) => map.set(item.key, item));
+    return map;
+  }, [config]);
+
+  const savedByKey = useMemo(() => {
+    const map = new Map<string, ConfigItem>();
+    saved.forEach((item) => map.set(item.key, item));
+    return map;
+  }, [saved]);
+
+  const dirty = config.some((item) => {
+    const previous = savedByKey.get(item.key);
+    return previous ? previous.value !== item.value : false;
+  });
+
+  const anyOverridden = config.some((item) => item.value !== item.default);
+
   const updateItem = (key: string, value: string) => {
     setConfig((prev) => prev.map((item) => (item.key === key ? { ...item, value } : item)));
   };
 
-  const handleSaveApiBase = () => {
-    const trimmed = apiBase.trim().replace(/\/$/, "");
-    if (!trimmed) {
-      toast.error("API base URL cannot be empty");
-      return;
-    }
-    setApiBaseUrl(trimmed);
-    setApiBase(trimmed);
-    toast.success("API base URL saved");
-  };
-
-  const handleResetApiBase = () => {
-    resetApiBaseUrl();
-    setApiBase(getApiBaseUrl());
-    toast.success("API base URL reset");
-  };
-
-  const handleSaveConfig = async () => {
+  const handleSave = async () => {
     setSaving(true);
     try {
+      // Only send what actually changed, so app_settings keeps holding
+      // overrides rather than a row per setting.
       const updates: Record<string, string> = {};
       config.forEach((item) => {
-        updates[item.key] = item.value;
+        const previous = savedByKey.get(item.key);
+        if (previous && previous.value !== item.value) {
+          updates[item.key] = item.value;
+        }
       });
       const data = await updateConfig(updates);
-      setConfig(data.settings ?? []);
-      toast.success("Backend settings saved");
+      const items = data.settings ?? [];
+      setConfig(items);
+      setSaved(items);
+      toast.success("Settings saved");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save backend settings");
+      toast.error(err instanceof Error ? err.message : "Failed to save settings");
     } finally {
       setSaving(false);
     }
   };
 
-  const handleResetSetting = async (key: string) => {
+  const handleResetAll = async () => {
+    setSaving(true);
+    try {
+      const overridden = config.filter((item) => item.value !== item.default);
+      for (const item of overridden) {
+        await resetConfigSetting(item.key);
+      }
+      const data = await fetchConfig();
+      const items = data.settings ?? [];
+      setConfig(items);
+      setSaved(items);
+      toast.success("Settings reset to defaults");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to reset settings");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleResetOne = async (key: string) => {
     try {
       const data = await resetConfigSetting(key);
-      setConfig(data.settings ?? []);
+      const items = data.settings ?? [];
+      setConfig(items);
+      setSaved(items);
       toast.success("Setting reset to default");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to reset setting");
     }
   };
 
-  const liveItems = config.filter((item) => !item.requires_restart);
-  const restartItems = config.filter((item) => item.requires_restart);
+  const advanced = byKey.get("DATABASE_URL");
+  const editable = config.filter((item) => item.key !== "DATABASE_URL");
 
   return (
-    <AppShell title="Settings" subtitle="Manage your app">
-      <div className="mx-auto max-w-2xl space-y-4">
-        <section className="panel p-5">
-          <h2 className="label-mono">Connection</h2>
-          <p className="mt-3 font-mono text-sm text-muted-foreground">{getApiBaseUrl()}</p>
-          <div className="mt-3 space-y-2">
-            <Label htmlFor="api-base" className="text-xs text-muted-foreground">
-              Backend API base URL
-            </Label>
-            <div className="flex gap-2">
-              <Input
-                id="api-base"
-                name="api-base"
-                value={apiBase}
-                onChange={(e) => setApiBase(e.target.value)}
-                placeholder="http://localhost:8000"
-              />
-              <Button type="button" onClick={handleSaveApiBase}>
-                Save
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                aria-label="Reset API base URL to default"
-                onClick={handleResetApiBase}
-              >
-                <RotateCcw className="h-4 w-4" />
-              </Button>
-            </div>
+    <AppShell
+      title="Settings"
+      subtitle="Manage your app"
+      actions={
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={saving || !anyOverridden}
+            onClick={handleResetAll}
+          >
+            <RotateCcw className="mr-2 h-4 w-4" />
+            Reset all
+          </Button>
+          <Button type="button" disabled={saving || !dirty} onClick={handleSave}>
+            <Save className="mr-2 h-4 w-4" />
+            {saving ? "Saving…" : "Save"}
+          </Button>
+        </div>
+      }
+    >
+      <div className="mx-auto max-w-3xl space-y-4">
+        {loading ? (
+          <div className="panel p-5">
+            <p className="text-sm text-muted-foreground">Loading…</p>
           </div>
-        </section>
-
-        <section className="panel p-5">
-          <h2 className="label-mono">Backend settings</h2>
-          {loading ? (
-            <p className="mt-3 text-sm text-muted-foreground">Loading…</p>
-          ) : (
-            <>
-              <div className="mt-3 space-y-5">
-                <div className="space-y-3">
-                  {liveItems.length > 0 && (
-                    <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                      Applied live
-                    </h3>
-                  )}
-                  {liveItems.map((item) => (
-                    <ConfigField
-                      key={item.key}
-                      item={item}
-                      onChange={updateItem}
-                      onReset={() => handleResetSetting(item.key)}
-                    />
-                  ))}
-                </div>
-                {restartItems.length > 0 && (
-                  <div className="space-y-3 rounded-lg border border-border p-3">
-                    <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                      Restart required
-                    </h3>
-                    {restartItems.map((item) => (
-                      <ConfigField key={item.key} item={item} onChange={updateItem} readOnly />
+        ) : (
+          <>
+            {GROUPS.map((group) => {
+              const items = editable.filter((item) => item.group === group.id);
+              if (items.length === 0) return null;
+              return (
+                <section key={group.id} className="panel p-5">
+                  <h2 className="label-mono">{group.title}</h2>
+                  <div className="mt-4 grid gap-5 sm:grid-cols-2">
+                    {items.map((item) => (
+                      <SettingsField
+                        key={item.key}
+                        item={item}
+                        dirty={savedByKey.get(item.key)?.value !== item.value}
+                        onChange={updateItem}
+                        onReset={() => handleResetOne(item.key)}
+                      />
                     ))}
                   </div>
-                )}
-              </div>
-              <div className="mt-4">
-                <Button type="button" onClick={handleSaveConfig} disabled={saving}>
-                  <Save className="mr-2 h-4 w-4" />
-                  {saving ? "Saving…" : "Save backend settings"}
-                </Button>
-              </div>
-            </>
-          )}
-        </section>
+                </section>
+              );
+            })}
 
-        <section className="panel p-5">
-          <h2 className="label-mono">Appearance</h2>
-          <Button type="button" variant="outline" onClick={toggleTheme} className="mt-3">
-            {theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-          </Button>
-        </section>
+            <section className="panel p-5">
+              <h2 className="label-mono">Appearance</h2>
+              <div className="mt-4 flex items-center gap-3">
+                <span className="text-sm">Theme</span>
+                <div className="inline-flex rounded-lg border border-border p-0.5">
+                  {(["light", "dark"] as const).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      onClick={() => setTheme(option)}
+                      aria-pressed={theme === option}
+                      className={cn(
+                        "rounded-md px-3 py-1 text-sm capitalize transition-colors",
+                        theme === option
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {option}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
 
-        <section className="panel p-5">
-          <h2 className="label-mono">About</h2>
-          <p className="mt-3 text-sm">SwiftGrab v0.1.0</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            A download manager for grabbing video content from supported sites.
-          </p>
-        </section>
+            {advanced && (
+              <section className="panel p-5">
+                <h2 className="label-mono">Advanced</h2>
+                <div className="mt-4 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm">Database URL</span>
+                    <span className="label-mono">restart required</span>
+                  </div>
+                  <Input value={advanced.value} readOnly className="font-mono text-xs" />
+                </div>
+              </section>
+            )}
+
+            <p className="px-1 pt-1 text-xs text-muted-foreground">
+              SwiftGrab v0.1.0 · FastAPI + SQLite + React 19
+            </p>
+          </>
+        )}
       </div>
     </AppShell>
   );
 }
 
-function ConfigField({
+function SettingsField({
   item,
+  dirty,
   onChange,
   onReset,
-  readOnly = false,
 }: {
   item: ConfigItem;
+  dirty: boolean;
   onChange: (key: string, value: string) => void;
-  onReset?: () => void;
-  readOnly?: boolean;
+  onReset: () => void;
 }) {
+  const isNumber = item.type === "int";
+  const modified = item.value !== item.default;
+  const step = item.step ?? 1;
+  const min = item.min ?? 0;
+  const hint = HINTS[item.key];
+
+  const bump = (delta: number) => {
+    const current = parseInt(item.value, 10);
+    const base = Number.isNaN(current) ? min : current;
+    const next = Math.max(min, base + delta * step);
+    onChange(item.key, String(next));
+  };
+
   return (
-    <div className="space-y-1">
-      <Label htmlFor={`config-${item.key}`} className="text-sm">
-        {item.label}
-      </Label>
+    <div className={cn("space-y-1", !isNumber && "sm:col-span-2")}>
       <div className="flex items-center gap-2">
-        <Input
-          id={`config-${item.key}`}
-          name={`config-${item.key}`}
-          value={item.value}
-          onChange={(e) => onChange(item.key, e.target.value)}
-          readOnly={readOnly}
-          className={cn("min-w-0 flex-1", readOnly && "opacity-70")}
-        />
-        {!readOnly && onReset && (
+        {dirty && <span aria-label="Modified" className="h-1.5 w-1.5 rounded-full bg-warning" />}
+        <label htmlFor={`config-${item.key}`} className="text-sm">
+          {item.label}
+        </label>
+      </div>
+      <div className="flex items-center gap-2">
+        {isNumber ? (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label={`Decrease ${item.label}`}
+              onClick={() => bump(-1)}
+              disabled={parseInt(item.value, 10) <= min}
+            >
+              <Minus className="h-4 w-4" />
+            </Button>
+            <Input
+              id={`config-${item.key}`}
+              name={`config-${item.key}`}
+              type="number"
+              inputMode="numeric"
+              value={item.value}
+              min={min}
+              onChange={(e) => onChange(item.key, e.target.value)}
+              className="min-w-0 flex-1 font-mono"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label={`Increase ${item.label}`}
+              onClick={() => bump(1)}
+            >
+              <Plus className="h-4 w-4" />
+            </Button>
+          </>
+        ) : (
+          <>
+            <Input
+              id={`config-${item.key}`}
+              name={`config-${item.key}`}
+              value={item.value}
+              onChange={(e) => onChange(item.key, e.target.value)}
+              className="min-w-0 flex-1 font-mono text-xs"
+            />
+          </>
+        )}
+        {modified && (
           <Button
             type="button"
             variant="outline"
@@ -230,6 +333,7 @@ function ConfigField({
           </Button>
         )}
       </div>
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }

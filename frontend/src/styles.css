@@ -181,6 +181,19 @@
     background-color: var(--color-background);
     color: var(--color-foreground);
   }
+
+  /* Number inputs render their own spinner on hover, which duplicates the
+     stepper buttons next to them. Hide the native one. */
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
 }
 
 @layer utilities {

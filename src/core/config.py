@@ -35,60 +35,75 @@ _USER_AGENT_DEFAULT = (
 SETTINGS: Dict[str, Dict[str, Any]] = {
     "DOWNLOAD_DIR": {
         "type": "str",
+        "group": "downloads",
         "requires_restart": False,
         "default": os.getenv("DOWNLOAD_DIR", _DOWNLOAD_DIR_DEFAULT),
         "label": "Download directory",
     },
     "ACTIVE_DOWNLOAD_LIMIT": {
         "type": "int",
+        "group": "downloads",
         "min": 1,
+        "step": 1,
         "requires_restart": False,
         "default": os.getenv("ACTIVE_DOWNLOAD_LIMIT", "2"),
         "label": "Active download limit",
     },
     "PARALLEL_SEGMENTS": {
         "type": "int",
+        "group": "downloads",
         "min": 1,
+        "step": 4,
         "requires_restart": False,
         "default": os.getenv("PARALLEL_SEGMENTS", "16"),
         "label": "Parallel segments",
     },
     "MAX_CONCURRENT_CONNECTIONS": {
         "type": "int",
+        "group": "network",
         "min": 1,
+        "step": 8,
         "requires_restart": False,
         "default": os.getenv("MAX_CONCURRENT_CONNECTIONS", "64"),
         "label": "Max concurrent connections",
     },
-    "CRAWLER_MAX_PAGES": {
-        "type": "int",
-        "min": 1,
-        "requires_restart": False,
-        "default": os.getenv("CRAWLER_MAX_PAGES", "20"),
-        "label": "Crawler max pages",
-    },
-    "CRAWLER_MAX_URLS": {
-        "type": "int",
-        "min": 1,
-        "requires_restart": False,
-        "default": os.getenv("CRAWLER_MAX_URLS", "100"),
-        "label": "Crawler max URLs",
-    },
     "REQUEST_TIMEOUT": {
         "type": "int",
+        "group": "network",
         "min": 1,
+        "step": 5,
         "requires_restart": False,
         "default": os.getenv("REQUEST_TIMEOUT", "15"),
         "label": "Request timeout (s)",
     },
     "USER_AGENT": {
         "type": "str",
+        "group": "network",
         "requires_restart": False,
         "default": os.getenv("USER_AGENT", _USER_AGENT_DEFAULT),
         "label": "User agent",
     },
+    "CRAWLER_MAX_PAGES": {
+        "type": "int",
+        "group": "crawler",
+        "min": 1,
+        "step": 5,
+        "requires_restart": False,
+        "default": os.getenv("CRAWLER_MAX_PAGES", "20"),
+        "label": "Crawler max pages",
+    },
+    "CRAWLER_MAX_URLS": {
+        "type": "int",
+        "group": "crawler",
+        "min": 1,
+        "step": 10,
+        "requires_restart": False,
+        "default": os.getenv("CRAWLER_MAX_URLS", "100"),
+        "label": "Crawler max URLs",
+    },
     "DATABASE_URL": {
         "type": "str",
+        "group": "advanced",
         "requires_restart": True,
         "default": os.getenv(
             "DATABASE_URL",
@@ -116,14 +131,18 @@ def get_setting(key: str) -> str:
 
 
 def get_all_settings() -> List[Dict[str, Any]]:
-    """Return effective settings with their metadata, for /api/v1/config."""
+    """Return effective settings (DB overrides applied on top of defaults)."""
     result = []
     for key, meta in SETTINGS.items():
         result.append(
             {
                 "key": key,
                 "value": get_setting(key),
+                "default": _default(key),
                 "type": meta["type"],
+                "group": meta.get("group", "other"),
+                "min": meta.get("min"),
+                "step": meta.get("step"),
                 "requires_restart": meta["requires_restart"],
                 "label": meta["label"],
             }

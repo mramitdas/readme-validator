@@ -3,7 +3,7 @@
 from typing import Dict, List, Optional
 
 from sqlalchemy import select
-from sqlalchemy import insert as sa_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import SETTINGS, apply_settings, reset_setting, validate_setting
@@ -42,7 +42,7 @@ async def update_settings(
         # Atomic upsert: insert or update in a single statement so
         # concurrent PUTs can't hit the unique constraint.
         stmt = (
-            sa_insert(AppSetting)
+            sqlite_insert(AppSetting)
             .values(key=key, value=coerced)
             .on_conflict_do_update(
                 index_elements=[AppSetting.key],

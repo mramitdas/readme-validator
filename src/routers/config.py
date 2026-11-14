@@ -19,7 +19,11 @@ router = APIRouter(prefix="/config", tags=["config"])
 class ConfigItem(BaseModel):
     key: str
     value: str
+    default: str
     type: str
+    group: str
+    min: int | None = None
+    step: int | None = None
     requires_restart: bool
     label: str
 

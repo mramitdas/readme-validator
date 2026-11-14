@@ -30,7 +30,7 @@ async def add_urls(
         raise HTTPException(status_code=400, detail="No valid URLs after parsing")
 
     # Map table_name to model
-    model_map = {"milfnut": MilfNut}
+    model_map = {"downloads": MilfNut}
     model = model_map[payload.table_name]
 
     # Insert (returns added/skipped for DB dups)

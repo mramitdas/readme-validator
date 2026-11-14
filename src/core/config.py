@@ -92,7 +92,7 @@ SETTINGS: Dict[str, Dict[str, Any]] = {
         "requires_restart": True,
         "default": os.getenv(
             "DATABASE_URL",
-            "postgresql+asyncpg://postgres:admin@localhost:5432/SwiftGrab",
+            "sqlite+aiosqlite:///./swiftgrab.db",
         ),
         "label": "Database URL",
     },

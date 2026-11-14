@@ -4,8 +4,7 @@ from math import ceil
 from typing import List, Optional, Tuple
 
 from fastapi import Depends
-from sqlalchemy import select, func, update
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy import select, func, update, insert as sa_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.database import get_db
@@ -36,7 +35,7 @@ async def upsert_meta_record(
     Concurrent upserts for the same domain cannot race on the constraint.
     """
     stmt = (
-        pg_insert(Meta)
+        sa_insert(Meta)
         .values(domain=domain, link=link, host_url=host_url)
         .on_conflict_do_update(
             index_elements=[Meta.domain],
@@ -81,7 +80,7 @@ async def insert_data(
         return added_count, skipped_count, []
 
     # Step 3: Bulk insert new ones
-    stmt = pg_insert(model).values(
+    stmt = sa_insert(model).values(
         [{"link": url, "status": status} for url in new_urls]
     )
     await db.execute(stmt)

@@ -46,7 +46,7 @@ source env/bin/activate
 Create a `.env` in the repository root (it is gitignored):
 
 ```bash
-DATABASE_URL=postgresql+asyncpg://postgres:password@localhost:5432/SwiftGrab
+DATABASE_URL=sqlite+aiosqlite:///./swiftgrab.db
 DOWNLOAD_DIR=$HOME/Downloads/SwiftGrab
 ACTIVE_DOWNLOAD_LIMIT=8
 PARALLEL_SEGMENTS=32
@@ -59,12 +59,6 @@ USER_AGENT="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (
 
 Every variable is described in [Configuration](#configuration).
 
-### 3. Database
-
-```bash
-createdb SwiftGrab
-alembic upgrade head   # schema is managed entirely by Alembic
-```
 
 ### 4. Run the API
 
@@ -210,7 +204,7 @@ Set these in `.env` at the repository root. Values are read at startup; most can
 
 | Variable | Example | Purpose |
 |----------|---------|---------|
-| `DATABASE_URL` | `postgresql+asyncpg://postgres:password@localhost:5432/SwiftGrab` | Async SQLAlchemy connection string |
+| `DATABASE_URL` | `sqlite+aiosqlite:///./swiftgrab.db` | SQLite connection string via aiosqlite |
 | `DOWNLOAD_DIR` | `$HOME/Downloads/SwiftGrab` | Directory where completed files are written |
 | `ACTIVE_DOWNLOAD_LIMIT` | `8` | Maximum downloads running concurrently |
 | `PARALLEL_SEGMENTS` | `32` | Parallel segments per download |
@@ -226,13 +220,12 @@ Settings marked `requires_restart` in `GET /api/v1/config` need a server restart
 
 ```
 SwiftGrab/
-├── alembic/              # DB migrations (schema is migration-driven only)
 ├── docs/                 # Sphinx-style docs
-├── frontend/             # React 19 + TanStack Start UI
+├── frontend/               # React 19 + TanStack Start UI
 │   └── src/routes/       # dashboard, downloads, tasks, crawler, settings
-├── requirements/         # base.txt, dev.txt, prod.txt
+├── requirements/           # base.txt, dev.txt, prod.txt
 ├── src/
-│   ├── main.py           # FastAPI entrypoint, lifespan, health check
+│   ├── main.py             # FastAPI entrypoint, lifespan, health check
 │   ├── routers/          # /api/v1: config, crawler, downloader, video
 │   ├── services/
 │   │   ├── crawler/      # site discovery → queue handoff

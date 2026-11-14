@@ -54,7 +54,7 @@ def _to_response(item: dict) -> DownloadItemResponse:
 
 def _model_for(table_name: str):
     """Resolve a site table name to its SQLAlchemy model."""
-    model_map = {"milfnut": MilfNut}
+    model_map = {"downloads": MilfNut}
     try:
         return model_map[table_name]
     except KeyError:

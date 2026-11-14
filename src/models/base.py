@@ -25,7 +25,7 @@ class VideoLinkBase(Base):
         DateTime, server_default=func.now(), onupdate=func.now(), nullable=False
     )
     status = Column(
-        Enum(StatusEnum, name="status_enum_new", native_enum=True),  # Explicit name fixes qualname lookup
+        Enum(StatusEnum),  # Removed native_enum=True - SQLite stores as text
         default=StatusEnum.Pending,
         nullable=False,
         index=True,

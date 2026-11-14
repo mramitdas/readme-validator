@@ -1,10 +1,7 @@
 fastapi
 uvicorn
 sqlalchemy>=2.0
-asyncpg
 greenlet
-alembic
-psycopg2-binary
 pydantic>=2.0
 python-dotenv
 beautifulsoup4

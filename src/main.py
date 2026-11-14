@@ -10,8 +10,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
-
-from src.db.database import AsyncSessionLocal, engine, get_db
+from src.db.database import AsyncSessionLocal, engine, Base, get_db
 from src.services.downloader.core import drain_status_events, recover_pending_downloads
 from src.services.settings import load_into_memory
 
@@ -24,8 +23,8 @@ start_time: Optional[datetime] = None
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: Schema is managed 100% by Alembic (run `alembic upgrade head`).
-    # No create_all here — keeps the DB strictly migration-driven.
+    # Startup: Create all tables via SQLAlchemy metadata (no Alembic needed)
+    Base.metadata.create_all(bind=engine)
 
     # Load persisted runtime settings (DB overrides on top of env defaults)
     async with AsyncSessionLocal() as session:
@@ -96,7 +95,7 @@ async def health_check(db: AsyncSession = Depends(get_db)):
         "uptime": uptime_hms,  # Human-readable uptime
         "memory_mb": round(memory_mb, 2),
         "cpu_time_seconds": round(cpu_time, 2),  # Cumulative CPU time
-        "database": {"status": db_status, "engine": "PostgreSQL (asyncpg)"},
+        "database": {"status": db_status, "engine": "SQLite (aiosqlite)"},
         "endpoints": {"crawler": "/api/v1/crawler", "video_add": "/api/v1/video/add"},
     }
 

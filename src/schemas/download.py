@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 class AddDownloadPayload(BaseModel):
     url: str = Field(..., description="URL of the video to download")
     table_name: str = Field(
-        default="milfnut", description="Target site table (e.g., 'milfnut')"
+        default="downloads", description="Target site table (e.g., 'downloads')"
     )
 
 
@@ -17,7 +17,7 @@ class AddBulkDownloadPayload(BaseModel):
         ..., description="List of video URLs to download"
     )
     table_name: str = Field(
-        default="milfnut", description="Target site table (e.g., 'milfnut')"
+        default="downloads", description="Target site table (e.g., 'downloads')"
     )
 
 

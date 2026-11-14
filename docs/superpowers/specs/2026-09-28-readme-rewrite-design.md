@@ -39,11 +39,10 @@ README beats two divergent documents that drift apart.
    pre-flight size probe, concurrency limit with slot release on pause,
    DB-backed queue with crash recovery on restart, crawl-to-queue, runtime
    settings API, light/dark UI themes.
-3. **Requirements** — Python 3.11+, PostgreSQL, Node.js 20+.
+3. **Requirements** — Python 3.11+, Node.js 20+.
 4. **Quick Start** — backend then frontend, numbered:
    1. `git clone` + `./setup.sh` (creates `env/`, installs `requirements/dev.txt`)
-   2. create `.env` with the documented variables
-   3. `createdb` + `alembic upgrade head`
+2. create `.env` with the documented variables
    4. `PYTHONPATH=src uvicorn main:app --reload` from the repo root
    5. `cd frontend && npm install && npm run dev`
    6. open `http://localhost:5173`; API at `http://localhost:8000`, Swagger at `/docs`

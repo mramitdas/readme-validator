@@ -6,12 +6,12 @@ from enum import Enum
 
 
 class TableNameEnum(str, Enum):
-    milfnut = "milfnut"
+    downloads = "downloads"
 
 
 class AddUrlsPayload(BaseModel):
     table_name: TableNameEnum = Field(
-        ..., description="Target table: 'milfnut'"
+        ..., description="Target table: 'downloads'"
     )
     urls: List[str] = Field(
         ...,

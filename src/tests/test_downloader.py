@@ -48,7 +48,7 @@ def test_single_add_new_url(client, monkeypatch):
     monkeypatch.setattr(dwn, "db_add_to_queue", fake)
 
     resp = client.post(
-        "/downloader/add", json={"url": url, "table_name": "milfnut"}
+        "/downloader/add", json={"url": url, "table_name": "downloads"}
     )
 
     assert resp.status_code == 202
@@ -71,7 +71,7 @@ def test_single_add_duplicate_not_queued(client, monkeypatch):
     monkeypatch.setattr(dwn, "db_add_to_queue", fake)
 
     resp = client.post(
-        "/downloader/add", json={"url": url, "table_name": "milfnut"}
+        "/downloader/add", json={"url": url, "table_name": "downloads"}
     )
 
     assert resp.status_code == 202
@@ -84,7 +84,7 @@ def test_single_add_duplicate_not_queued(client, monkeypatch):
 
 def test_single_add_empty_url_400(client, monkeypatch):
     resp = client.post(
-        "/downloader/add", json={"url": "   ", "table_name": "milfnut"}
+        "/downloader/add", json={"url": "   ", "table_name": "downloads"}
     )
     assert resp.status_code == 400
 
@@ -110,7 +110,7 @@ def test_bulk_add_mixed_new_and_duplicates(client, monkeypatch):
         "/downloader/add-bulk",
         json={
             "urls": [new_url, dup_url, other],
-            "table_name": "milfnut",
+            "table_name": "downloads",
         },
     )
 
@@ -124,7 +124,7 @@ def test_bulk_add_mixed_new_and_duplicates(client, monkeypatch):
 
 def test_bulk_add_no_urls_400(client, monkeypatch):
     resp = client.post(
-        "/downloader/add-bulk", json={"urls": [" ", ""], "table_name": "milfnut"}
+        "/downloader/add-bulk", json={"urls": [" ", ""], "table_name": "downloads"}
     )
     assert resp.status_code == 400
 

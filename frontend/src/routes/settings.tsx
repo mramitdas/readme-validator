@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { RotateCcw, Save, Undo2 } from "lucide-react";
+import { Gauge, Globe, HardDrive, Palette, Radar, RotateCcw, Save, SlidersHorizontal, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
@@ -18,20 +18,26 @@ export const Route = createFileRoute("/settings")({
   component: SettingsPage,
 });
 
-// Section order and headings. The backend tags every setting with a `group`,
-// so a setting added there shows up here automatically.
+// Section order, headings and icons. The backend tags every setting with a
+// `group`, so a setting added there shows up here automatically.
 const SECTIONS = [
-  { id: "storage", title: "Storage" },
-  { id: "performance", title: "Performance" },
-  { id: "network", title: "Network" },
-  { id: "crawler", title: "Crawler" },
+  { id: "storage", title: "Storage", icon: HardDrive },
+  { id: "performance", title: "Performance", icon: Gauge },
+  { id: "network", title: "Network", icon: Globe },
+  { id: "crawler", title: "Crawler", icon: Radar },
 ];
 
-const PERFORMANCE_KEYS = [
-  "ACTIVE_DOWNLOAD_LIMIT",
-  "PARALLEL_SEGMENTS",
-  "MAX_CONCURRENT_CONNECTIONS",
-];
+// Plain-language explanation shown under each control.
+const HINTS: Record<string, string> = {
+  DOWNLOAD_DIR: "where finished files are written",
+  ACTIVE_DOWNLOAD_LIMIT: "downloads running at the same time",
+  PARALLEL_SEGMENTS: "segments fetched per file",
+  MAX_CONCURRENT_CONNECTIONS: "total sockets across every download",
+  REQUEST_TIMEOUT: "seconds before a request is given up on",
+  USER_AGENT: "sent with every outbound request",
+  CRAWLER_MAX_PAGES: "pages visited per crawl",
+  CRAWLER_MAX_URLS: "urls collected per crawl",
+};
 
 function SettingsPage() {
   const { theme, setTheme } = useTheme();
@@ -159,10 +165,14 @@ function SettingsPage() {
             {SECTIONS.map((section) => {
               const items = editable.filter((item) => item.group === section.id);
               if (items.length === 0) return null;
+              const Icon = section.icon;
               return (
                 <section key={section.id} className="py-6 first:pt-0">
-                  <h2 className="text-base font-medium">{section.title}</h2>
-                  <div className="mt-1 space-y-1">
+                  <h2 className="flex items-center gap-2 text-base font-medium">
+                    <Icon className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
+                    {section.title}
+                  </h2>
+                  <div className="mt-1 divide-y divide-border/60">
                     {items.map((item) =>
                       item.type === "int" ? (
                         <NumberRow
@@ -189,7 +199,10 @@ function SettingsPage() {
             })}
 
             <section className="py-6">
-              <h2 className="text-base font-medium">Appearance</h2>
+              <h2 className="flex items-center gap-2 text-base font-medium">
+                <Palette className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
+                Appearance
+              </h2>
               <div className="mt-3 flex items-center gap-3">
                 <span className="text-sm text-muted-foreground">Theme</span>
                 <div className="inline-flex rounded-lg border border-border p-0.5">
@@ -215,7 +228,13 @@ function SettingsPage() {
             {advanced && (
               <section className="py-6">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 className="text-base font-medium">Advanced</h2>
+                  <h2 className="flex items-center gap-2 text-base font-medium">
+                    <SlidersHorizontal
+                      className="h-4 w-4 text-muted-foreground"
+                      strokeWidth={1.75}
+                    />
+                    Advanced
+                  </h2>
                   <span className="text-xs uppercase tracking-wide text-muted-foreground">
                     restart required
                   </span>
@@ -285,6 +304,10 @@ function BudgetNote({ config }: { config: ConfigItem[] }) {
   );
 }
 
+/**
+ * Label and value share a line so the eye can pair them without hunting;
+ * the control sits underneath, spanning the full width.
+ */
 function NumberRow({
   item,
   original,
@@ -301,10 +324,11 @@ function NumberRow({
   const parsed = parseInt(item.value, 10);
   const current = Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : min;
   const modified = original !== undefined && original !== item.value;
+  const hint = HINTS[item.key];
 
   return (
-    <div className="py-3.5">
-      <div className="flex items-baseline justify-between gap-4">
+    <div className="py-4">
+      <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-6">
         <label htmlFor={`config-${item.key}`} className="text-sm">
           {item.label}
         </label>
@@ -319,22 +343,27 @@ function NumberRow({
             max={max}
             step={item.step ?? 1}
             onChange={(event) => onChange(item.key, event.target.value)}
-            className="w-14 border-0 bg-transparent p-0 text-right font-mono text-sm tabular-nums focus-visible:outline-none focus-visible:ring-0"
+            className="w-12 border-0 bg-transparent p-0 text-right font-mono text-sm tabular-nums focus-visible:outline-none focus-visible:ring-0"
           />
-          <span className="w-12 text-xs text-muted-foreground">{item.unit}</span>
-          {modified && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="h-6 w-6"
-              aria-label={`Reset ${item.label} to default`}
-              title="Reset to default"
-              onClick={() => onReset(item.key)}
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </Button>
-          )}
+          {/* Fixed width so every unit starts at the same x. */}
+          <span className="w-16 text-xs text-muted-foreground">{item.unit}</span>
+          {/* Reserved slot keeps the value column aligned whether or not a
+              field has been modified. */}
+          <span className="w-6">
+            {modified && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6"
+                aria-label={`Reset ${item.label} to default`}
+                title="Reset to default"
+                onClick={() => onReset(item.key)}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </Button>
+            )}
+          </span>
         </div>
       </div>
       <Slider
@@ -346,9 +375,12 @@ function NumberRow({
         thumbAriaLabel={item.label}
         onValueChange={([value]) => onChange(item.key, String(value))}
       />
-      {modified && (
-        <p className="mt-1.5 text-xs text-muted-foreground">default {item.default}</p>
-      )}
+      <div className="mt-2 flex items-baseline justify-between gap-4">
+        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+        {modified && (
+          <p className="shrink-0 text-xs text-muted-foreground">default {item.default}</p>
+        )}
+      </div>
     </div>
   );
 }
@@ -365,26 +397,29 @@ function TextRow({
   onReset: (key: string) => void;
 }) {
   const modified = original !== undefined && original !== item.value;
+  const hint = HINTS[item.key];
 
   return (
-    <div className="py-3.5">
-      <div className="flex items-baseline justify-between gap-4">
+    <div className="py-4">
+      <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-6">
         <label htmlFor={`config-${item.key}`} className="text-sm">
           {item.label}
         </label>
-        {modified && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-6 w-6"
-            aria-label={`Reset ${item.label} to default`}
-            title="Reset to default"
-            onClick={() => onReset(item.key)}
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-          </Button>
-        )}
+        <span className="w-6">
+          {modified && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6"
+              aria-label={`Reset ${item.label} to default`}
+              title="Reset to default"
+              onClick={() => onReset(item.key)}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </Button>
+          )}
+        </span>
       </div>
       <Input
         id={`config-${item.key}`}
@@ -393,9 +428,12 @@ function TextRow({
         onChange={(event) => onChange(item.key, event.target.value)}
         className="mt-2 font-mono text-xs"
       />
-      {modified && (
-        <p className="mt-1.5 text-xs text-muted-foreground">default {item.default}</p>
-      )}
+      <div className="mt-2 flex items-baseline justify-between gap-4">
+        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+        {modified && (
+          <p className="shrink-0 text-xs text-muted-foreground">default {item.default}</p>
+        )}
+      </div>
     </div>
   );
 }

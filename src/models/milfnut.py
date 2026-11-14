@@ -8,4 +8,4 @@ class MilfNut(VideoLinkBase):
     # Add site-specific fields here if needed, e.g.:
     # thumbnail_url = Column(String(500))
     # views = Column(Integer, default=0)
-    domain = Column(String(255), nullable=False)
+    domain = Column(String(255), nullable=False, default='milfnut')

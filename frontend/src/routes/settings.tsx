@@ -739,7 +739,8 @@ function TextRow({
   );
 }
 
-/** Download directory with a Browse button that lists folders on the server. */
+/** Download directory with a Browse button that opens the native OS folder
+ *  picker, falling back to the server's folder list. */
 function DirectoryRow({
   item,
   original,
@@ -758,16 +759,36 @@ function DirectoryRow({
   const [loading, setLoading] = useState(false);
   const modified = original !== undefined && original !== item.value;
 
+  const parentOf = (path: string) => path.split("/").slice(0, -1).join("/") || "/";
+
   const browse = async () => {
     if (open) {
       setOpen(false);
       return;
     }
+
+    // The native picker gives us the folder's name but not its full path, so
+    // we resolve the name against the server's view of the current folder.
+    if (typeof window.showDirectoryPicker === "function") {
+      try {
+        const handle = await window.showDirectoryPicker({ mode: "readwrite" });
+        const siblings = await listDirectories(parentOf(item.value));
+        const match = siblings.find((dir) => dir.split("/").pop() === handle.name);
+        if (match) {
+          onChange(item.key, match);
+          onBrowse();
+          return;
+        }
+        toast.error(`${handle.name} isn't under ${parentOf(item.value)} on the server`);
+      } catch {
+        // Cancelled - fall through to the server folder list.
+      }
+    }
+
     setOpen(true);
     setLoading(true);
     try {
-      const parent = item.value.split("/").slice(0, -1).join("/") || "/";
-      setDirs(await listDirectories(parent));
+      setDirs(await listDirectories(parentOf(item.value)));
     } catch {
       setDirs([]);
     } finally {

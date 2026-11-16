@@ -152,6 +152,10 @@ export function resetConfigSetting(key: string) {
   });
 }
 
+export function listDirectories(path: string) {
+  return request<string[]>(`/api/v1/config/dirs?path=${encodeURIComponent(path)}`);
+}
+
 export function isValidHttpUrl(value: string) {
   try {
     const parsed = new URL(value.trim());

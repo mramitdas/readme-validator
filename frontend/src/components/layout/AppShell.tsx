@@ -21,9 +21,15 @@ interface AppShellProps {
   subtitle?: string;
   actions?: ReactNode;
   children: ReactNode;
+  /**
+   * Stage layout: the content fills the area edge to edge, the header sits
+   * flush without the blurred backdrop, and the active-downloads rail is
+   * replaced by the page's own aside.
+   */
+  stage?: boolean;
 }
 
-export function AppShell({ title, subtitle, actions, children }: AppShellProps) {
+export function AppShell({ title, subtitle, actions, children, stage = false }: AppShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const navRefs = useRef<(HTMLAnchorElement | null)[]>([]);
@@ -118,8 +124,20 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
           </nav>
         </aside>
 
-        <main className="min-w-0 flex-1 overflow-y-auto">
-          <div className="sticky top-0 z-10 flex flex-wrap items-end justify-between gap-4 border-b border-border bg-background/80 px-6 py-5 backdrop-blur-sm">
+        <main
+          className={
+            stage
+              ? "flex min-w-0 flex-1 flex-col overflow-hidden"
+              : "min-w-0 flex-1 overflow-y-auto"
+          }
+        >
+          <div
+            className={
+              stage
+                ? "flex flex-wrap items-center justify-between gap-4 border-b border-border bg-card px-6 py-4"
+                : "sticky top-0 z-10 flex flex-wrap items-end justify-between gap-4 border-b border-border bg-background/80 px-6 py-5 backdrop-blur-sm"
+            }
+          >
             <div className="min-w-0">
               <h1 className="truncate text-xl font-semibold tracking-tight">{title}</h1>
               {subtitle && (
@@ -138,14 +156,23 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
               </button>
             </div>
           </div>
-          <div id="main-content" className="p-6">
-            <motion.div key={pathname} variants={fadeUp} initial="hidden" animate="show">
+          <div
+            id="main-content"
+            className={stage ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "p-6"}
+          >
+            <motion.div
+              key={pathname}
+              variants={fadeUp}
+              initial="hidden"
+              animate="show"
+              className={stage ? "flex min-h-0 flex-1 flex-col" : undefined}
+            >
               {children}
             </motion.div>
           </div>
         </main>
 
-        <ActiveTasksRail />
+        {!stage && <ActiveTasksRail />}
       </div>
       <MobileNav open={mobileOpen} onOpenChange={setMobileOpen} items={navItems} />
       <Footer />

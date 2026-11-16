@@ -1,5 +1,6 @@
 # src/routers/config.py - FastAPI router for runtime configuration
 
+import os
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -70,3 +71,18 @@ async def reset_config(key: str, db: AsyncSession = Depends(get_db)):
     return ConfigResponse(
         settings=[ConfigItem(**item) for item in items]
     )
+
+
+@router.get("/dirs", response_model=list[str], status_code=200)
+async def list_dirs(path: str = "/"):
+    """List the subdirectories of `path`, so the UI can pick a download folder."""
+    try:
+        resolved = os.path.abspath(os.path.expanduser(path))
+        entries = sorted(
+            name
+            for name in os.listdir(resolved)
+            if not name.startswith(".") and os.path.isdir(os.path.join(resolved, name))
+        )
+    except OSError as exc:
+        raise HTTPException(status_code=400, detail=f"Cannot read {path}: {exc}") from exc
+    return [os.path.join(resolved, name) for name in entries]

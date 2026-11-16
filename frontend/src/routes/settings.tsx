@@ -739,8 +739,8 @@ function TextRow({
   );
 }
 
-/** Download directory with a Browse button that opens the OS folder chooser,
- *  falling back to the server's folder list. */
+/** Download directory with a Browse button that opens the native OS folder
+ *  picker, falling back to the server's folder list. */
 function DirectoryRow({
   item,
   original,
@@ -757,19 +757,36 @@ function DirectoryRow({
   const [open, setOpen] = useState(false);
   const [dirs, setDirs] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
   const modified = original !== undefined && original !== item.value;
 
   const parentOf = (path: string) => path.split("/").slice(0, -1).join("/") || "/";
 
-  // A plain file input with the webkitdirectory attribute opens the OS folder
-  // chooser like any upload control, so Chrome never asks the site for
-  // permission to read or edit the files.
-  useEffect(() => {
-    fileRef.current?.setAttribute("webkitdirectory", "");
-  }, []);
+  const browse = async () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
 
-  const showServerDirs = async () => {
+    // The native picker gives us the folder's name but not its full path, so
+    // we resolve the name against the server's view of the current folder.
+    // Opened read-only: we never write through the handle, and asking for
+    // write access makes Chrome prompt the user to let the site edit files.
+    if (typeof window.showDirectoryPicker === "function") {
+      try {
+        const handle = await window.showDirectoryPicker({ mode: "read" });
+        const siblings = await listDirectories(parentOf(item.value));
+        const match = siblings.find((dir) => dir.split("/").pop() === handle.name);
+        if (match) {
+          onChange(item.key, match);
+          onBrowse();
+          return;
+        }
+        toast.error(`${handle.name} isn't under ${parentOf(item.value)} on the server`);
+      } catch {
+        // Cancelled - fall through to the server folder list.
+      }
+    }
+
     setOpen(true);
     setLoading(true);
     try {
@@ -779,41 +796,6 @@ function DirectoryRow({
     } finally {
       setLoading(false);
     }
-  };
-
-  const browse = () => {
-    if (open) {
-      setOpen(false);
-      return;
-    }
-    fileRef.current?.click();
-  };
-
-  // The picker hands back paths relative to the folder that was chosen, so
-  // the first segment is the folder's name. Resolve that against the server's
-  // view of the current folder to get a path the backend can write to.
-  const onPicked = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    const name = (file?.webkitRelativePath || "").split("/")[0];
-    if (!name) {
-      toast.error("That folder looks empty - pick one that has a file in it");
-      await showServerDirs();
-      return;
-    }
-    try {
-      const siblings = await listDirectories(parentOf(item.value));
-      const match = siblings.find((dir) => dir.split("/").pop() === name);
-      if (match) {
-        onChange(item.key, match);
-        onBrowse();
-        return;
-      }
-      toast.error(`${name} isn't under ${parentOf(item.value)} on the server`);
-    } catch {
-      toast.error("Couldn't read the server's folders");
-    }
-    await showServerDirs();
   };
 
   return (
@@ -850,14 +832,6 @@ function DirectoryRow({
         <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={browse}>
           Browse…
         </Button>
-        <input
-          ref={fileRef}
-          type="file"
-          className="hidden"
-          tabIndex={-1}
-          aria-hidden="true"
-          onChange={onPicked}
-        />
       </div>
       {open && (
         <div className="mt-2 max-h-48 overflow-y-auto rounded-lg border border-border bg-card p-1">

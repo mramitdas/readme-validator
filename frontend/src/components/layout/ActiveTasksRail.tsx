@@ -1,10 +1,83 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Activity, ChevronRight, Download } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Activity, ChevronRight, Download, Pause, Play } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { spring } from "@/lib/motion";
 import { useActiveDownloads } from "@/hooks/use-queue";
+import { pauseDownload, resumeDownload } from "@/lib/api";
 import { formatBytes, formatSpeed, formatProgress } from "@/lib/format";
+import type { DownloadItem } from "@/lib/api";
+
+function RailItem({ item, index }: { item: DownloadItem; index: number }) {
+  const queryClient = useQueryClient();
+  const paused = item.status === "paused";
+
+  const toggle = useMutation({
+    mutationFn: () => (paused ? resumeDownload(item.id) : pauseDownload(item.id)),
+    onSuccess: () => {
+      toast.success(
+        paused ? `Resumed: ${item.title || item.url}` : `Paused: ${item.title || item.url}`,
+      );
+      queryClient.invalidateQueries({ queryKey: ["queue"] });
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
+  const pct = formatProgress(item.progress);
+  const chipClass = paused ? "chip paused" : item.status === "queued" ? "chip queued" : "chip";
+  const chipText = paused ? "Paused" : item.status === "queued" ? "In Queue" : "Running";
+  const speed = paused ? "Paused" : item.status === "queued" ? "In Queue" : formatSpeed(item.speed);
+
+  return (
+    <motion.div
+      animate={{ opacity: 1, y: 0 }}
+      className="rail-item"
+      initial={{ opacity: 0, y: 8 }}
+      key={item.id}
+      style={{ animationDelay: `${index * 60}ms` }}
+      transition={{ delay: index * 0.06, duration: 0.25, ease: "easeOut" }}
+    >
+      <div className="rail-item-head">
+        <Download strokeWidth={1.75} />
+        <span className="rail-item-title" title={item.title || item.url}>
+          {item.title || item.url}
+        </span>
+        <span className={chipClass}>{chipText}</span>
+        <button
+          aria-label={paused ? "Resume download" : "Pause download"}
+          className="btn-icon-tiny"
+          disabled={toggle.isPending}
+          onClick={() => toggle.mutate()}
+          title={paused ? "Resume" : "Pause"}
+          type="button"
+        >
+          {paused ? (
+            <Play className="size-3" strokeWidth={2} />
+          ) : (
+            <Pause className="size-3" strokeWidth={2} />
+          )}
+        </button>
+      </div>
+      <p className="rail-item-url" title={item.url}>
+        {item.url}
+      </p>
+      <div className="item-bar">
+        <div
+          className={cn("item-bar-inner", !paused && item.status === "downloading" && "striped")}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <div className="item-meta">
+        <span>{formatBytes(item.bytes_downloaded)}</span>
+        <span>
+          {speed} · {pct}%
+        </span>
+      </div>
+    </motion.div>
+  );
+}
 
 export function ActiveTasksRail() {
   const [open, setOpen] = useState(false);
@@ -12,41 +85,27 @@ export function ActiveTasksRail() {
 
   return (
     <motion.aside
-      animate={{ width: open ? 300 : 44 }}
-      transition={spring}
-      className="hidden shrink-0 flex-col border-l border-border bg-sidebar md:flex"
+      animate={{ width: open ? 320 : 44 }}
+      className={cn("rail hidden shrink-0 md:flex", open ? "open" : "closed")}
+      id="rail"
+      transition={{ type: "spring", stiffness: 260, damping: 30 }}
     >
-      <div
-        className={cn(
-          "flex items-center border-b border-border",
-          open ? "justify-between px-4 py-3" : "justify-center",
-        )}
-      >
+      <div className="rail-head">
         {open && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="flex items-center gap-2"
-          >
-            <Activity className="h-4 w-4 text-primary" strokeWidth={1.75} />
+          <motion.div animate={{ opacity: 1 }} className="rail-head-title" initial={{ opacity: 0 }}>
+            <Activity strokeWidth={1.75} />
             <p className="label-mono">Active downloads</p>
           </motion.div>
         )}
         <button
-          type="button"
-          onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
           aria-label={open ? "Collapse active downloads" : "Expand active downloads"}
-          className={cn(
-            "grid place-items-center text-muted-foreground hover:bg-muted active:scale-95",
-            open ? "h-7 w-7 rounded-md" : "h-11 w-11",
-          )}
+          className="rail-toggle"
+          onClick={() => setOpen((o) => !o)}
+          type="button"
         >
           <ChevronRight
-            className={cn(
-              "h-4 w-4 transition-transform duration-300",
-              open ? "rotate-0" : "rotate-180",
-            )}
+            className={cn("h-4 w-4 transition-transform duration-300", !open && "rotate-180")}
             strokeWidth={1.75}
           />
         </button>
@@ -55,78 +114,35 @@ export function ActiveTasksRail() {
       <AnimatePresence mode="wait">
         {open ? (
           <motion.div
-            key="e"
-            initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
+            className="rail-body"
             exit={{ opacity: 0 }}
-            className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3"
+            initial={{ opacity: 0 }}
+            key="open"
           >
             {items.length === 0 && (
-              <p className="p-3 text-xs text-subtle-foreground">Nothing running right now.</p>
+              <p className="rail-empty">No active downloads running right now.</p>
             )}
-            {items.map((item, i) => {
-              const pct = formatProgress(item.progress);
-              return (
-                <motion.div
-                  key={item.id}
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: i * 0.06, duration: 0.25, ease: "easeOut" }}
-                >
-                  <div className="block rounded-lg border border-border bg-card p-3 transition-colors hover:border-border-strong">
-                    <div className="flex items-center gap-2">
-                      <Download className="h-3.5 w-3.5 text-primary" strokeWidth={1.75} />
-                      <span className="min-w-0 flex-1 truncate font-mono text-xs">
-                        {item.title || item.url}
-                      </span>
-                      <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-medium text-primary">
-                        {item.status === "downloading"
-                          ? "Running"
-                          : item.status === "paused"
-                            ? "Paused"
-                            : "Queued"}
-                      </span>
-                    </div>
-                    <p className="mt-1.5 truncate text-[11px] text-subtle-foreground">{item.url}</p>
-                    <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className="h-full rounded-full bg-primary transition-[width] duration-500"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    <p className="mt-1.5 flex justify-between font-mono text-[10px] text-subtle-foreground">
-                      <span>{formatBytes(item.bytes_downloaded)}</span>
-                      <span>
-                        {formatSpeed(item.speed)} · {pct}%
-                      </span>
-                    </p>
-                  </div>
-                </motion.div>
-              );
-            })}
+            {items.map((item, i) => (
+              <RailItem index={i} item={item} key={item.id} />
+            ))}
           </motion.div>
         ) : (
           <motion.div
-            key="c"
-            initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
+            className="rail-closed-body"
             exit={{ opacity: 0 }}
-            className="flex flex-1 flex-col items-center gap-3 pt-4"
+            initial={{ opacity: 0 }}
+            key="closed"
+            onClick={() => setOpen(true)}
+            title="Click to open Active Downloads rail"
           >
-            <div className="relative">
-              <Activity className="h-4 w-4 text-primary" strokeWidth={1.75} />
-              {total > 0 && (
-                <span className="absolute -right-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 font-mono text-[9px] font-bold text-primary-foreground animate-pulse">
-                  {total}
-                </span>
-              )}
+            <div className="activity">
+              <div className="rail-ripple-ring" />
+              <Activity strokeWidth={1.75} />
+              {total > 0 && <span className="rail-badge">{total}</span>}
             </div>
-            <p
-              className="label-mono"
-              style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}
-            >
-              Active
-            </p>
+            <p className="rail-vertical">Active</p>
           </motion.div>
         )}
       </AnimatePresence>

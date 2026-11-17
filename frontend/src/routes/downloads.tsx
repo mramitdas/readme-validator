@@ -4,10 +4,9 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/layout/AppShell";
 import { useQueue } from "@/hooks/use-queue";
 import { addBulkDownloads, addDownload, isValidHttpUrl, getApiBaseUrl } from "@/lib/api";
-import { AddDownloadCard } from "@/components/swiftgrab/AddDownloadCard";
-import { BulkAddCard } from "@/components/swiftgrab/BulkAddCard";
 import { ConnectionBanner } from "@/components/swiftgrab/ConnectionBanner";
 import { QueueOverview } from "@/components/swiftgrab/QueueOverview";
+import { IntakeStation } from "@/components/swiftgrab/IntakeStation";
 
 export const Route = createFileRoute("/downloads")({ component: DownloadsPage });
 
@@ -62,12 +61,14 @@ function DownloadsPage() {
           <ConnectionBanner baseUrl={getApiBaseUrl()} />
         </div>
       ) : null}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <AddDownloadCard onAdd={handleAdd} isPending={addMutation.isPending} />
-        <BulkAddCard onAddAll={handleBulk} isPending={bulkMutation.isPending} />
-      </div>
-      <div className="mt-6">
+      <div className="mx-auto flex w-full max-w-[860px] flex-col gap-6">
         <QueueOverview queue={queue.data} />
+        <IntakeStation
+          isAddPending={addMutation.isPending}
+          isBulkPending={bulkMutation.isPending}
+          onAdd={handleAdd}
+          onAddAll={handleBulk}
+        />
       </div>
     </AppShell>
   );

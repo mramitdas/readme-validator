@@ -63,10 +63,7 @@ export function useDownloadNotifications() {
       if (notified.has(item.id)) continue;
       notified.add(item.id);
       const failed = item.status === "failed";
-      notify(
-        failed ? "Download failed" : "Download complete",
-        item.title || item.url,
-      );
+      notify(failed ? "Download failed" : "Download complete", item.title || item.url);
     }
 
     if (notified.size) writeNotified(notified);

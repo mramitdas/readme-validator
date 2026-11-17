@@ -1,6 +1,0 @@
-{
-  "state": "failed",
-  "message": "Step 2 (hover css=.stat-card-item): css=.stat-card-item matches 4 elements:\n  0: div.stat-card-item.tone-primary \"0Downloading\"\n  1: div.stat-card-item.tone-warning \"0Queued\"\n  2: div.stat-card-item.tone-success \"4Completed\"\n  3: div.stat-card-item.tone-destructive \"6Failed\"",
-  "pid": 15368,
-  "updatedAt": "2026-11-17T10:05:58.108Z"
-}

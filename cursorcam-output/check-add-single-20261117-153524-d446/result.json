@@ -1,8 +1,0 @@
-{
-  "ok": false,
-  "exitCode": 4,
-  "error": "Step 4 (waitFor text=added to download queue): Could not find text=added to download queue within 15 s.",
-  "hint": "Run cursorcam inspect on the page to list targets, or add a waitFor step first.",
-  "failedStep": 4,
-  "frame": "/Users/amit/Documents/SwiftGrab/cursorcam-output/check-add-single-20261117-153524-d446/failure.jpg"
-}

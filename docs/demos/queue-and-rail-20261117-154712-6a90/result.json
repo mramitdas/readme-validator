@@ -1,8 +1,0 @@
-{
-  "ok": false,
-  "exitCode": 4,
-  "error": "Step 3 (click role=button[name='Pause download']): Could not find role=button[name='Pause download'] within 15 s.",
-  "hint": "Run cursorcam inspect on the page to list targets, or add a waitFor step first.",
-  "failedStep": 3,
-  "frame": "/Users/amit/Documents/SwiftGrab/docs/demos/queue-and-rail-20261117-154712-6a90/failure.jpg"
-}

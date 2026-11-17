@@ -1,9 +1,0 @@
-{
-  "name": "add-single",
-  "url": "http://localhost:8080/downloads",
-  "steps": [
-    { "pause": 600 },
-    { "type": "https://youtube.com/watch?v=dQw4w9WgXcQ", "into": "role=textbox[name='Video URL']", "speed": 1.5 },
-    { "click": "role=button[name='Add']" }
-  ]
-}

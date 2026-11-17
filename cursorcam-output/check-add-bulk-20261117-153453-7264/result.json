@@ -1,8 +1,0 @@
-{
-  "ok": false,
-  "exitCode": 4,
-  "error": "Step 5 (waitFor text=Added 3 URLs): Could not find text=Added 3 URLs within 15 s.",
-  "hint": "Run cursorcam inspect on the page to list targets, or add a waitFor step first.",
-  "failedStep": 5,
-  "frame": "/Users/amit/Documents/SwiftGrab/cursorcam-output/check-add-bulk-20261117-153453-7264/failure.jpg"
-}

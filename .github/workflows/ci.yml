@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements/dev.txt
+      - run: PYTHONPATH=src python -m pytest src/tests -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  native-install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run installer
+        run: ./setup.sh
+      - name: Smoke-boot API and hit an endpoint
+        run: |
+          set -euo pipefail
+          ./env/bin/uvicorn main:app --host 127.0.0.1 --port 8123 &
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8123/api/v1/config >/dev/null 2>&1 && break
+            sleep 1
+            if [ "$i" = 30 ]; then echo "API did not come up"; exit 1; fi
+          done
+          curl -fsS http://127.0.0.1:8123/api/v1/config | head -c 200
+      - name: Build frontend
+        run: |
+          cd frontend
+          npm ci
+          npm run build

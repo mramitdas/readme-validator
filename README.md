@@ -1,6 +1,7 @@
 # SwiftGrab
 
 [![License: CC0](https://img.shields.io/badge/license-CC0_1.0-lightgrey)](https://creativecommons.org/publicdomain/zero/1.0/)
+[![CI](https://github.com/mramitdas/SwiftGrab/actions/workflows/ci.yml/badge.svg)](https://github.com/mramitdas/SwiftGrab/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.11-blue)](https://www.python.org/downloads/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)

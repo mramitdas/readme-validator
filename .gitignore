@@ -234,6 +234,8 @@ local_settings.py
 db.sqlite3
 db.sqlite3-journal
 swiftgrab.db
+swiftgrab.db-wal
+swiftgrab.db-shm
 
 # Flask stuff:
 instance/

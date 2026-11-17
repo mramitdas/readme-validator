@@ -1,0 +1,6 @@
+{
+  "state": "failed",
+  "message": "Step 3 (click role=button[name='Pause download']): Could not find role=button[name='Pause download'] within 15 s.",
+  "pid": 17137,
+  "updatedAt": "2026-11-17T10:17:34.352Z"
+}

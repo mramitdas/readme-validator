@@ -1,0 +1,8 @@
+{
+  "ok": false,
+  "exitCode": 4,
+  "error": "Step 2 (hover css=.stat-card-item): css=.stat-card-item matches 4 elements:\n  0: div.stat-card-item.tone-primary \"0Downloading\"\n  1: div.stat-card-item.tone-warning \"0Queued\"\n  2: div.stat-card-item.tone-success \"1Completed\"\n  3: div.stat-card-item.tone-destructive \"9Failed\"",
+  "hint": "Add \"nth\", \"within\" or \"near\" to the target, or use a more exact locator.",
+  "failedStep": 2,
+  "frame": "/Users/amit/Documents/SwiftGrab/docs/demos/queue-and-rail-20261117-154606-a6ea/failure.jpg"
+}

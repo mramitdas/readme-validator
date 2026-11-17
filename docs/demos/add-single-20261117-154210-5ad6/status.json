@@ -1,0 +1,6 @@
+{
+  "state": "failed",
+  "message": "Step 4 (waitFor text=added to download queue): Could not find text=added to download queue within 15 s.",
+  "pid": 16260,
+  "updatedAt": "2026-11-17T10:12:39.099Z"
+}

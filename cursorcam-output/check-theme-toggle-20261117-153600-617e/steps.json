@@ -1,0 +1,10 @@
+{
+  "name": "theme-toggle",
+  "url": "http://localhost:8080/settings",
+  "steps": [
+    { "pause": 700 },
+    { "click": "text=System & Appearance" },
+    { "waitFor": "text=Theme mode", "pauseAfter": 900 },
+    { "click": "role=button[name='Dark']", "pauseAfter": 2200 }
+  ]
+}

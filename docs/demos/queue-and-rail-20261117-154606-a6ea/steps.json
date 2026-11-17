@@ -1,0 +1,14 @@
+{
+  "name": "queue-and-rail",
+  "url": "http://localhost:8080/downloads",
+  "steps": [
+    { "pause": 700 },
+    { "hover": "css=.stat-card-item", "zoom": 1.5, "pauseAfter": 1400 },
+    { "click": "role=button[name='Expand active downloads']", "pauseAfter": 900 },
+    { "hover": "css=.rail-item", "zoom": 1.5, "pauseAfter": 1200 },
+    { "click": "role=button[name='Pause download']" },
+    { "waitFor": "text=Paused", "pauseAfter": 1400 },
+    { "click": "role=button[name='Resume download']" },
+    { "waitFor": "text=Running", "pauseAfter": 1800 }
+  ]
+}

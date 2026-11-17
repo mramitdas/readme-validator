@@ -15,4 +15,7 @@ pluggy
 pycodestyle
 pyflakes
 pytest
+pytest-asyncio
 pytest-cov
+httpx
+httpx2

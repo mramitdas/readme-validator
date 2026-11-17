@@ -4,13 +4,19 @@ export type Theme = "dark" | "light";
 
 const STORAGE_KEY = "swiftgrab-theme";
 
-export function useTheme() {
-  const [theme, setTheme] = useState<Theme>("dark");
+function initialTheme(): Theme {
+  if (typeof localStorage === "undefined") return "dark";
+  const saved = localStorage.getItem(STORAGE_KEY);
+  return saved === "light" || saved === "dark" ? saved : "dark";
+}
 
-  useEffect(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved === "light" || saved === "dark") setTheme(saved);
-  }, []);
+// Apply before first render so every route starts with the saved theme.
+if (typeof document !== "undefined") {
+  document.documentElement.classList.toggle("dark", initialTheme() === "dark");
+}
+
+export function useTheme() {
+  const [theme, setTheme] = useState<Theme>(initialTheme);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");

@@ -49,11 +49,16 @@ jobs:
       - name: Smoke-boot API and hit an endpoint
         run: |
           set -euo pipefail
-          ./env/bin/uvicorn main:app --host 127.0.0.1 --port 8123 &
+          PYTHONPATH=src ./env/bin/uvicorn main:app --host 127.0.0.1 --port 8123 >uvicorn-smoke.log 2>&1 &
+          PID=$!
           for i in $(seq 1 30); do
             curl -fsS http://127.0.0.1:8123/api/v1/config >/dev/null 2>&1 && break
+            if ! kill -0 "$PID" 2>/dev/null; then
+              echo "uvicorn exited early:"; cat uvicorn-smoke.log
+              exit 1
+            fi
             sleep 1
-            if [ "$i" = 30 ]; then echo "API did not come up"; exit 1; fi
+            if [ "$i" = 30 ]; then echo "API did not come up:"; cat uvicorn-smoke.log; exit 1; fi
           done
           curl -fsS http://127.0.0.1:8123/api/v1/config | head -c 200
       - name: Build frontend

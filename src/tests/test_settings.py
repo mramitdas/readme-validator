@@ -85,3 +85,13 @@ async def test_reset_setting_value_removes_override(session):
     assert await reset_setting_value(session, "REQUEST_TIMEOUT") is True
     assert await load_all(session) == {}
     assert await reset_setting_value(session, "REQUEST_TIMEOUT") is False
+
+
+@pytest.mark.asyncio
+async def test_locked_setting_cannot_be_overridden(session):
+    from src.core.config import get_setting
+
+    before = get_setting("DATABASE_URL")
+    await update_settings(session, {"DATABASE_URL": "sqlite+aiosqlite:///elsewhere.db"})
+    assert await load_all(session) == {}
+    assert get_setting("DATABASE_URL") == before

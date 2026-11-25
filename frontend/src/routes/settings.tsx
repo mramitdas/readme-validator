@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Gauge,
   Globe,
   HardDrive,
@@ -24,6 +25,7 @@ import {
   resetConfigSetting,
   updateConfig,
   type ConfigItem,
+  type DirListing,
 } from "@/lib/api";
 
 export const Route = createFileRoute("/settings")({
@@ -739,8 +741,8 @@ function TextRow({
   );
 }
 
-/** Download directory with a Browse button that opens the native OS folder
- *  picker, falling back to the server's folder list. */
+/** Download directory with a Browse button that opens a server-side folder
+ *  navigator: breadcrumb path, Up, and the current folder's subdirectories. */
 function DirectoryRow({
   item,
   original,
@@ -755,47 +757,34 @@ function DirectoryRow({
   onBrowse: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [dirs, setDirs] = useState<string[]>([]);
+  const [listing, setListing] = useState<DirListing | null>(null);
   const [loading, setLoading] = useState(false);
   const modified = original !== undefined && original !== item.value;
 
-  const parentOf = (path: string) => path.split("/").slice(0, -1).join("/") || "/";
+  const load = async (path: string) => {
+    setLoading(true);
+    try {
+      setListing(await listDirectories(path));
+    } catch {
+      setListing(null);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-  const browse = async () => {
+  const browse = () => {
     if (open) {
       setOpen(false);
       return;
     }
-
-    // The native picker gives us the folder's name but not its full path, so
-    // we resolve the name against the server's view of the current folder.
-    // Opened read-only: we never write through the handle, and asking for
-    // write access makes Chrome prompt the user to let the site edit files.
-    if (typeof window.showDirectoryPicker === "function") {
-      try {
-        const handle = await window.showDirectoryPicker({ mode: "read" });
-        const siblings = await listDirectories(parentOf(item.value));
-        const match = siblings.find((dir) => dir.split("/").pop() === handle.name);
-        if (match) {
-          onChange(item.key, match);
-          onBrowse();
-          return;
-        }
-        toast.error(`${handle.name} isn't under ${parentOf(item.value)} on the server`);
-      } catch {
-        // Cancelled - fall through to the server folder list.
-      }
-    }
-
     setOpen(true);
-    setLoading(true);
-    try {
-      setDirs(await listDirectories(parentOf(item.value)));
-    } catch {
-      setDirs([]);
-    } finally {
-      setLoading(false);
-    }
+    void load(item.value || "~");
+  };
+
+  const select = (path: string) => {
+    onChange(item.key, path);
+    setOpen(false);
+    onBrowse();
   };
 
   return (
@@ -834,27 +823,56 @@ function DirectoryRow({
         </Button>
       </div>
       {open && (
-        <div className="mt-2 max-h-48 overflow-y-auto rounded-lg border border-border bg-card p-1">
-          {loading ? (
-            <p className="p-2 text-xs text-muted-foreground">Loading…</p>
-          ) : dirs.length === 0 ? (
-            <p className="p-2 text-xs text-muted-foreground">No subdirectories</p>
-          ) : (
-            dirs.map((dir) => (
-              <button
-                key={dir}
-                type="button"
-                onClick={() => {
-                  onChange(item.key, dir);
-                  setOpen(false);
-                  onBrowse();
-                }}
-                className="block w-full truncate rounded px-2 py-1 text-left font-mono text-xs hover:bg-muted"
-              >
-                {dir}
-              </button>
-            ))
-          )}
+        <div className="mt-2 rounded-lg border border-border bg-card">
+          <div className="flex items-center gap-2 border-b border-border px-2 py-1.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6 shrink-0 rounded"
+              aria-label="Parent folder"
+              disabled={!listing || listing.parent === listing.path}
+              onClick={() => listing && void load(listing.parent)}
+            >
+              <ChevronUp className="h-4 w-4" />
+            </Button>
+            <span className="truncate font-mono text-xs" title={listing?.path}>
+              {loading ? "Loading…" : (listing?.path ?? "Unavailable")}
+            </span>
+          </div>
+          <div className="max-h-48 overflow-y-auto p-1">
+            {loading ? (
+              <p className="p-2 text-xs text-muted-foreground">Loading…</p>
+            ) : !listing ? (
+              <p className="p-2 text-xs text-muted-foreground">Can't read this folder.</p>
+            ) : listing.dirs.length === 0 ? (
+              <p className="p-2 text-xs text-muted-foreground">No subdirectories</p>
+            ) : (
+              listing.dirs.map((dir) => (
+                <button
+                  key={dir}
+                  type="button"
+                  onClick={() => void load(dir)}
+                  className="block w-full truncate rounded px-2 py-1 text-left font-mono text-xs hover:bg-muted"
+                >
+                  {dir}
+                </button>
+              ))
+            )}
+          </div>
+          <div className="flex justify-end gap-2 border-t border-border p-1.5">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!listing || loading}
+              onClick={() => listing && select(listing.path)}
+            >
+              Use this folder
+            </Button>
+          </div>
         </div>
       )}
       <div className="row-foot mt-2 flex items-baseline justify-between gap-4">

@@ -1,14 +1,22 @@
 import os
+from pathlib import Path
 from typing import AsyncGenerator
 
+from dotenv import load_dotenv
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.ext.declarative import declarative_base
 
-# Database URL - Load from environment for security (e.g., via .env file)
+# Loaded here too so a DATABASE_URL in .env applies regardless of import order.
+load_dotenv()
+
+# Database URL. Defaults to a fixed location in the user's home directory so the
+# file is independent of the working directory; DATABASE_URL overrides it (used
+# by Docker and other deployments).
+_DEFAULT_DB_PATH = Path.home() / "swiftgrab.db"
 SQLALCHEMY_DATABASE_URL = os.getenv(
     "DATABASE_URL",
-    "sqlite+aiosqlite:///./swiftgrab.db"
+    f"sqlite+aiosqlite:///{_DEFAULT_DB_PATH}",
 )
 
 # Async engine for SQLite - no connection pooling needed

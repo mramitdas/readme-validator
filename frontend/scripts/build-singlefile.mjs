@@ -79,6 +79,7 @@ const mock = {
     ["USER_AGENT", "SwiftGrab/1.0", "str", "network", "User agent"],
     ["CRAWLER_MAX_PAGES", "40", "int", "crawler", "Crawler max pages"],
     ["CRAWLER_MAX_URLS", "200", "int", "crawler", "Crawler max urls"],
+    ["DATABASE_URL", "sqlite+aiosqlite:////Users/amit/swiftgrab.db", "str", "advanced", "Database URL"],
   ].map(([key, value, type, group, label]) => ({
     key, value, default: value, type, group, label,
     min: type === "int" ? 1 : null, max: null, step: null, unit: null,
@@ -108,7 +109,10 @@ if (location.protocol === "file:") {
       m = path.match(/\\/crawler\\/([^/?]+)$/);
       if (m && !path.includes("milfnut")) return ok(job);
       if (path.endsWith("/config") && (!init?.method || init.method === "GET")) return ok({ settings: MOCK.settings });
-      if (path.includes("/config/dirs")) return ok(["/Users/amit", "/Users/amit/Documents", "/Users/amit/Downloads"]);
+      if (path.includes("/config/dirs")) {
+        const current = "/Users/amit";
+        return ok({ path: current, parent: "/Users", dirs: [current + "/Documents", current + "/Downloads", current + "/Movies"] });
+      }
       m = path.match(/\\/config\\/([^/]+)$/);
       if (m && init?.method) { const it = MOCK.settings.find((s) => s.key === m[1]); if (init.method === "DELETE" && it) it.value = it.default; else if (it) it.value = JSON.parse(init.body || "{}").value; return ok({ settings: MOCK.settings }); }
       return ok({});

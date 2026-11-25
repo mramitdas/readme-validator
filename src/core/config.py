@@ -15,6 +15,8 @@ from typing import Any, Dict, List, Optional
 
 from dotenv import load_dotenv
 
+from src.db.database import SQLALCHEMY_DATABASE_URL
+
 # Load .env file if it exists
 load_dotenv()
 
@@ -113,14 +115,15 @@ SETTINGS: Dict[str, Dict[str, Any]] = {
         "default": os.getenv("CRAWLER_MAX_URLS", "100"),
         "label": "Crawler max URLs",
     },
+    # Locked: the database lives at a fixed path in the user's home directory
+    # (src/db/database.py) and is only overridable through the environment, so
+    # this entry exists only to surface the URI read-only in the UI.
     "DATABASE_URL": {
         "type": "str",
         "group": "advanced",
         "requires_restart": True,
-        "default": os.getenv(
-            "DATABASE_URL",
-            "sqlite+aiosqlite:///./swiftgrab.db",
-        ),
+        "locked": True,
+        "default": SQLALCHEMY_DATABASE_URL,
         "label": "Database URL",
     },
 }
@@ -196,6 +199,9 @@ def validate_setting(key: str, value: str) -> bool:
     meta = SETTINGS.get(key)
     if meta is None:
         return False
+    # Locked settings surface read-only and can't be changed through the API.
+    if meta.get("locked"):
+        return False
     if meta["type"] == "int":
         try:
             parsed = int(value)
@@ -215,7 +221,7 @@ def validate_setting(key: str, value: str) -> bool:
 # Fall back to the registry defaults so these are always defined.
 
 def get_download_dir() -> str:
-    return get_setting("DOWNLOAD_DIR")
+    return os.path.expanduser(get_setting("DOWNLOAD_DIR"))
 
 
 def get_active_download_limit() -> int:

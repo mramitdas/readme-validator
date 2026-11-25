@@ -152,8 +152,14 @@ export function resetConfigSetting(key: string) {
   });
 }
 
+export interface DirListing {
+  path: string;
+  parent: string;
+  dirs: string[];
+}
+
 export function listDirectories(path: string) {
-  return request<string[]>(`/api/v1/config/dirs?path=${encodeURIComponent(path)}`);
+  return request<DirListing>(`/api/v1/config/dirs?path=${encodeURIComponent(path)}`);
 }
 
 export function isValidHttpUrl(value: string) {

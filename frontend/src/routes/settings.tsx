@@ -22,6 +22,7 @@ import { useTheme } from "@/hooks/use-theme";
 import {
   fetchConfig,
   listDirectories,
+  pickFolder,
   resetConfigSetting,
   updateConfig,
   type ConfigItem,
@@ -741,8 +742,8 @@ function TextRow({
   );
 }
 
-/** Download directory with a Browse button that opens a server-side folder
- *  navigator: breadcrumb path, Up, and the current folder's subdirectories. */
+/** Download directory with a Browse button that opens the OS folder chooser
+ *  (via the local backend) and falls back to a server-side navigator. */
 function DirectoryRow({
   item,
   original,
@@ -759,6 +760,7 @@ function DirectoryRow({
   const [open, setOpen] = useState(false);
   const [listing, setListing] = useState<DirListing | null>(null);
   const [loading, setLoading] = useState(false);
+  const nativeUnavailable = useRef(false);
   const modified = original !== undefined && original !== item.value;
 
   const load = async (path: string) => {
@@ -772,13 +774,32 @@ function DirectoryRow({
     }
   };
 
-  const browse = () => {
+  const openNavigator = () => {
+    setOpen(true);
+    void load(item.value || "~");
+  };
+
+  const browse = async () => {
     if (open) {
       setOpen(false);
       return;
     }
-    setOpen(true);
-    void load(item.value || "~");
+    if (!nativeUnavailable.current) {
+      try {
+        const { path } = await pickFolder();
+        if (path) {
+          onChange(item.key, path);
+          onBrowse();
+          return;
+        }
+        // A null path means the dialog was cancelled; leave the field alone.
+        if (path === null) return;
+      } catch {
+        // Not available (Docker, remote, headless): remember and use the list.
+        nativeUnavailable.current = true;
+      }
+    }
+    openNavigator();
   };
 
   const select = (path: string) => {
@@ -818,7 +839,13 @@ function DirectoryRow({
           onChange={(event) => onChange(item.key, event.target.value)}
           className="font-mono text-xs"
         />
-        <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={browse}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="shrink-0"
+          onClick={() => void browse()}
+        >
           Browse…
         </Button>
       </div>

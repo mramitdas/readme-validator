@@ -162,6 +162,12 @@ export function listDirectories(path: string) {
   return request<DirListing>(`/api/v1/config/dirs?path=${encodeURIComponent(path)}`);
 }
 
+export function pickFolder() {
+  return request<{ path?: string | null }>("/api/v1/config/pick-folder", {
+    method: "POST",
+  });
+}
+
 export function isValidHttpUrl(value: string) {
   try {
     const parsed = new URL(value.trim());

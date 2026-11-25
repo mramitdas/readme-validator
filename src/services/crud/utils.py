@@ -63,34 +63,38 @@ async def insert_data(
     Bulk insert new video URLs into the specified model/table, skipping duplicates.
     Always returns (added_count, skipped_count, added_urls) for DB duplicates.
     """
+    # Dedupe within the batch, preserving order
+    urls = list(dict.fromkeys(urls))
     if not urls:
         print("⚠️ No URLs provided to insert.")
         return 0, 0, []
 
     # Step 1: Fetch existing URLs to avoid duplicates
     result = await db.execute(select(model.link).where(model.link.in_(urls)))
-    existing = result.scalars().all()
-    existing_set = set(existing)
-    skipped_count = len(existing_set)
+    existing_set = set(result.scalars().all())
 
-    # Step 2: Filter new URLs
+    # Step 2: Filter new URLs (in-batch duplicates already removed above)
     new_urls = [url for url in urls if url not in existing_set]
-    added_count = len(new_urls)
-    if not new_urls:
-        print("✅ All URLs already exist in DB.")
-        return added_count, skipped_count, []
 
-    # Step 3: Bulk insert new ones
-    stmt = sqlite_insert(model).values(
-        [{"link": url, "status": status} for url in new_urls]
-    )
-    await db.execute(stmt)
-    await db.commit()
+    # Step 3: Bulk insert new ones; on_conflict_do_nothing makes it race-safe
+    added_urls: List[str] = []
+    if new_urls:
+        stmt = (
+            sqlite_insert(model)
+            .values([{"link": url, "status": status} for url in new_urls])
+            .on_conflict_do_nothing(index_elements=[model.link])
+            .returning(model.link)
+        )
+        added_urls = list((await db.execute(stmt)).scalars().all())
+        await db.commit()
+
+    added_count = len(added_urls)
+    skipped_count = len(urls) - len(added_urls)
 
     print(
         f"✅ Inserted {added_count} new URLs into {model.__tablename__} (skipped {skipped_count} duplicates)."
     )
-    return added_count, skipped_count, new_urls
+    return added_count, skipped_count, added_urls
 
 
 async def db_add_to_queue(

@@ -59,10 +59,18 @@ To install it as a standalone app, open that URL in Chrome/Edge and choose **Ins
 | `make logs` | Follow container logs |
 | `make status` | Show container status |
 | `make clean` | Stop, remove volumes and images |
+| `make docker-native` | UI in Docker + native backend, so Browse opens the OS folder picker (`:8081`) |
+| `make docker-native-down` | Stop that UI and its host backend |
 
 The SQLite database and all downloaded media live in the `swiftgrab-data` Docker volume, so they survive rebuilds and restarts. Downloaded files land in `/app/data/downloads` inside the container.
 
+### Native folder picker in Docker
+
+A container has no GUI, so **Browse** shows the in-app folder navigator (it lists `/app/data`). To pick folders with the real OS dialog, `make docker-native` serves the same UI from a container while running the API natively on your machine: open **http://127.0.0.1:8081**. In this mode the database (`~/swiftgrab.db`) and downloads are host-side, not in the Docker volume. Stop it with `make docker-native-down`.
+
 ## Quick Start (native)
+
+> Shortcut: after `./setup.sh` and a `.env`, `make dev` opens the API and UI in two terminal tabs (iTerm2 or Terminal.app), installs missing Node deps, and picks free ports. Use `TERM_APP=print make dev` to print the commands instead.
 
 ### 1. Backend
 

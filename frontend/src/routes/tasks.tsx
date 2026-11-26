@@ -176,6 +176,10 @@ function TasksPage() {
 
 function TaskRow({ item }: { item: DownloadItem }) {
   const meta = downloadStatusMeta[item.status];
+  const fileTitle = item.file_path
+    ? (item.file_path.split(/[\\/]/).pop() ?? "").replace(/\.[^.]+$/, "")
+    : "";
+  const title = item.title || fileTitle;
   const showProgress =
     item.status === "downloading" || item.status === "queued" || item.status === "paused";
   const progress = item.status === "completed" ? 100 : formatProgress(item.progress);
@@ -186,16 +190,16 @@ function TaskRow({ item }: { item: DownloadItem }) {
     <li className="px-4 py-3">
       <div className="flex items-center gap-2.5">
         <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", meta.className)} />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">
-          {item.title || item.url}
-        </span>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">{title || item.url}</span>
         <span className={cn("shrink-0 font-mono text-[11px]", meta.className)}>
           {humanizeStatus(item.status)}
         </span>
         <TaskControls item={item} />
       </div>
       <div className="mt-0.5 flex items-center gap-2 pl-4">
-        <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{item.url}</p>
+        {title ? (
+          <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{item.url}</p>
+        ) : null}
         {showProgress && !measuring && (
           <span className="shrink-0 font-mono text-[10px] text-subtle-foreground">{progress}%</span>
         )}

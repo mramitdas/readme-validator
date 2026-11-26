@@ -315,6 +315,8 @@ def _download_worker(item: dict):
         download_url = info["url"]
         if not title:
             title = info.get("title") or ""
+            if title:
+                item["title"] = title
 
         # Create download directory
         os.makedirs(get_download_dir(), exist_ok=True)

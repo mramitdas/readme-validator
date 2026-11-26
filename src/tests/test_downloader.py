@@ -229,6 +229,7 @@ def test_worker_records_done_on_success(monkeypatch, tmp_path):
 
     core._download_worker(item)
     assert item["status"] == "completed"
+    assert item["title"] == "Nice Video"
     assert core._status_events == [
         ("https://milfnut.com/video-ok", StatusEnum.Done)
     ]

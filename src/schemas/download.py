@@ -10,6 +10,9 @@ class AddDownloadPayload(BaseModel):
     table_name: str = Field(
         default="downloads", description="Target site table (e.g., 'downloads')"
     )
+    site: str = Field(
+        default="milfnut", description="Site token (short prefix) for link extraction"
+    )
 
 
 class AddBulkDownloadPayload(BaseModel):
@@ -18,6 +21,9 @@ class AddBulkDownloadPayload(BaseModel):
     )
     table_name: str = Field(
         default="downloads", description="Target site table (e.g., 'downloads')"
+    )
+    site: str = Field(
+        default="milfnut", description="Site token (short prefix) for link extraction"
     )
 
 

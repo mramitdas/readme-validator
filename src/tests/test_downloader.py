@@ -42,7 +42,7 @@ def _queue_item(url, status="queued", _id="dl-1"):
 def test_single_add_new_url(client, monkeypatch):
     url = "https://milfnut.com/video1"
 
-    async def fake(urls, model, db):
+    async def fake(urls, model, db, site_token="milfnut"):
         return [_queue_item(url)], []
 
     monkeypatch.setattr(dwn, "db_add_to_queue", fake)
@@ -65,7 +65,7 @@ def test_single_add_duplicate_not_queued(client, monkeypatch):
 
     _download_queue.clear()
 
-    async def fake(urls, model, db):
+    async def fake(urls, model, db, site_token="milfnut"):
         return [], [url]
 
     monkeypatch.setattr(dwn, "db_add_to_queue", fake)
@@ -101,7 +101,7 @@ def test_bulk_add_mixed_new_and_duplicates(client, monkeypatch):
     dup_url = "https://milfnut.com/dupe1"
     other = "https://milfnut.com/new2"
 
-    async def fake(urls, model, db):
+    async def fake(urls, model, db, site_token="milfnut"):
         return [_queue_item(new_url), _queue_item(other)], [dup_url]
 
     monkeypatch.setattr(dwn, "db_add_to_queue", fake)
@@ -205,8 +205,13 @@ def test_worker_records_done_on_success(monkeypatch, tmp_path):
     core._active_downloads[item["id"]] = item
 
     monkeypatch.setattr(
-        "src.services.downloader.core.extract_download_url",
-        lambda url: {"url": "https://cdn.example/hls.m3u8", "title": "Nice Video"},
+        "src.services.downloader.core._SITE_EXTRACTORS",
+        {
+            "milfnut": lambda url: {
+                "url": "https://cdn.example/hls.m3u8",
+                "title": "Nice Video",
+            }
+        },
     )
     monkeypatch.setattr(
         "src.services.downloader.core.probe_stream_size",
@@ -249,8 +254,8 @@ def test_worker_records_failed_on_error(monkeypatch):
         raise RuntimeError("network broke")
 
     monkeypatch.setattr(
-        "src.services.downloader.core.extract_download_url",
-        lambda url: {"url": "https://cdn.example/hls.m3u8", "title": "X"},
+        "src.services.downloader.core._SITE_EXTRACTORS",
+        {"milfnut": lambda url: {"url": "https://cdn.example/hls.m3u8", "title": "X"}},
     )
     monkeypatch.setattr("src.services.downloader.core.probe_stream_size", boom)
 
@@ -259,6 +264,28 @@ def test_worker_records_failed_on_error(monkeypatch):
     assert core._status_events == [
         ("https://milfnut.com/video-err", StatusEnum.Failed)
     ]
+
+
+def test_worker_unsupported_site_token_fails(monkeypatch):
+    import src.services.downloader.core as core
+
+    core._status_events.clear()
+    core._active_downloads.clear()
+    core._controls.clear()
+
+    item = {
+        "id": "dl-bad-site",
+        "url": "https://example.com/video",
+        "title": "",
+        "status": "downloading",
+        "phase": "downloading",
+        "site_token": "unknownsite",
+    }
+    core._active_downloads[item["id"]] = item
+
+    core._download_worker(item)
+    assert item["status"] == "failed"
+    assert "Unsupported site token" in item["error"]
 
 
 def test_worker_stopped_records_nothing(monkeypatch):
@@ -279,8 +306,8 @@ def test_worker_stopped_records_nothing(monkeypatch):
     core._active_downloads[item["id"]] = item
 
     monkeypatch.setattr(
-        "src.services.downloader.core.extract_download_url",
-        lambda url: {"url": "https://cdn.example/hls.m3u8", "title": "X"},
+        "src.services.downloader.core._SITE_EXTRACTORS",
+        {"milfnut": lambda url: {"url": "https://cdn.example/hls.m3u8", "title": "X"}},
     )
     monkeypatch.setattr(
         "src.services.downloader.core.probe_stream_size",
@@ -349,8 +376,8 @@ def _prime_worker(core, monkeypatch, tmp_path, probe, download):
     }
     core._active_downloads[item["id"]] = item
     monkeypatch.setattr(
-        "src.services.downloader.core.extract_download_url",
-        lambda url: {"url": "https://cdn.example/hls.m3u8", "title": "X"},
+        "src.services.downloader.core._SITE_EXTRACTORS",
+        {"milfnut": lambda url: {"url": "https://cdn.example/hls.m3u8", "title": "X"}},
     )
     monkeypatch.setattr("src.services.downloader.core.probe_stream_size", probe)
     monkeypatch.setattr("src.services.downloader.core.download_hls_parallel", download)

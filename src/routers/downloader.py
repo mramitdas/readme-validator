@@ -78,7 +78,9 @@ async def add_download(
         raise HTTPException(status_code=400, detail="URL cannot be empty")
 
     model = _model_for(payload.table_name)
-    items, duplicates = await db_add_to_queue([url], model=model, db=db)
+    items, duplicates = await db_add_to_queue(
+        [url], model=model, db=db, site_token=payload.site
+    )
 
     if duplicates:
         return AddDownloadResponse(
@@ -108,7 +110,9 @@ async def add_bulk_downloads(
         raise HTTPException(status_code=400, detail="No valid URLs provided")
 
     model = _model_for(payload.table_name)
-    items, duplicates = await db_add_to_queue(urls, model=model, db=db)
+    items, duplicates = await db_add_to_queue(
+        urls, model=model, db=db, site_token=payload.site
+    )
 
     return AddBulkDownloadResponse(
         message=f"Added {len(items)} URLs to download queue ({len(duplicates)} duplicates skipped)",

@@ -101,6 +101,7 @@ async def db_add_to_queue(
     urls: List[str],
     model: type[VideoLinkBase],
     db: AsyncSession,
+    site_token: str = "milfnut",
 ) -> Tuple[List[dict], List[str]]:
     """
     Dedupe URLs against DB, insert new ones with Pending status, and enqueue them
@@ -116,7 +117,7 @@ async def db_add_to_queue(
     )
     added_set = set(added_urls)
     duplicates = [url for url in urls if url not in added_set]
-    items = [add_to_queue(url) for url in added_urls]
+    items = [add_to_queue(url, site_token=site_token) for url in added_urls]
     return items, duplicates
 
 

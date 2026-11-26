@@ -7,7 +7,7 @@ import threading
 import time
 import uuid
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from src.core.config import (
     get_active_download_limit,
@@ -45,6 +45,12 @@ _worker_running = False
 # Site tables whose rows own download status. Terminal statuses (Done/Failed)
 # are persisted back to these tables so they survive a restart.
 _DOWNLOAD_MODELS = [MilfNut]
+
+# Site token -> download-link extractor. Adding a site means adding one entry
+# here; all sites share the single `downloads` table.
+_SITE_EXTRACTORS: Dict[str, Callable[[str], dict]] = {
+    "milfnut": extract_download_url,
+}
 
 # Thread-safe channel of (link, StatusEnum) terminal transitions to persist.
 _status_events: List[Tuple[str, StatusEnum]] = []
@@ -85,7 +91,9 @@ def _sanitize_filename(name: str) -> str:
     return name[:200].strip()
 
 
-def add_to_queue(url: str, title: str = "") -> dict:
+def add_to_queue(
+    url: str, title: str = "", site_token: str = "milfnut"
+) -> dict:
     """
     Add a URL to the download queue (FCFS).
     Returns the queue item dict.
@@ -94,6 +102,7 @@ def add_to_queue(url: str, title: str = "") -> dict:
         "id": str(uuid.uuid4()),
         "url": url,
         "title": title,
+        "site_token": site_token,
         "status": "queued",
         "added_at": datetime.utcnow().isoformat() + "Z",
         "started_at": None,
@@ -113,11 +122,13 @@ def add_to_queue(url: str, title: str = "") -> dict:
     return item
 
 
-def add_bulk_to_queue(urls: List[str]) -> List[dict]:
+def add_bulk_to_queue(
+    urls: List[str], site_token: str = "milfnut"
+) -> List[dict]:
     """Add multiple URLs to the download queue."""
     items = []
     for url in urls:
-        items.append(add_to_queue(url))
+        items.append(add_to_queue(url, site_token=site_token))
     return items
 
 
@@ -292,15 +303,18 @@ def _download_worker(item: dict):
         return _controls.get(item["id"]) is controls
 
     try:
-        # Extract the actual download URL if it's a milfnut page
+        # Extract the actual download URL via the site's extractor
         download_url = item["url"]
         title = item["title"]
 
-        if "milfnut.com" in item["url"]:
-            info = extract_download_url(item["url"])
-            download_url = info["url"]
-            if not title:
-                title = info["title"]
+        token = item.get("site_token") or "milfnut"
+        extractor = _SITE_EXTRACTORS.get(token)
+        if extractor is None:
+            raise ValueError(f"Unsupported site token: {token}")
+        info = extractor(item["url"])
+        download_url = info["url"]
+        if not title:
+            title = info.get("title") or ""
 
         # Create download directory
         os.makedirs(get_download_dir(), exist_ok=True)

@@ -31,30 +31,42 @@ def extract_download_url(page_url: str) -> dict:
     resp.raise_for_status()
     page_html = resp.text
 
-    # 2. Find iframe src
+    # 2. Find the player HTML. Older markup used an iframe src with a base64
+    # 'q' param; newer markup embeds escaped player HTML in iframe srcdoc.
     iframe_match = re.search(r'<iframe[^>]*src=["\']([^"\']+)["\']', page_html)
-    if not iframe_match:
-        raise ValueError(f"No player iframe found on page: {page_url}")
+    if iframe_match:
+        # 3. Extract and decode the q parameter
+        iframe_url = iframe_match.group(1)
+        q_match = re.search(r"[?&]q=([^&]+)", iframe_url)
+        if not q_match:
+            raise ValueError(f"No 'q' parameter found in iframe URL: {iframe_url}")
 
-    iframe_url = iframe_match.group(1)
+        q_encoded = q_match.group(1)
+        try:
+            decoded = base64.b64decode(q_encoded).decode("utf-8")
+        except Exception as e:
+            raise ValueError(f"Failed to decode player parameter: {e}")
 
-    # 3. Extract and decode the q parameter
-    q_match = re.search(r"[?&]q=([^&]+)", iframe_url)
-    if not q_match:
-        raise ValueError(f"No 'q' parameter found in iframe URL: {iframe_url}")
+        # 4. Parse the tag parameter (URL-encoded HTML)
+        tag_match = re.search(r"tag=([^&]+)", decoded)
+        if not tag_match:
+            raise ValueError(f"No 'tag' parameter found in decoded player data")
 
-    q_encoded = q_match.group(1)
-    try:
-        decoded = base64.b64decode(q_encoded).decode("utf-8")
-    except Exception as e:
-        raise ValueError(f"Failed to decode player parameter: {e}")
-
-    # 4. Parse the tag parameter (URL-encoded HTML)
-    tag_match = re.search(r"tag=([^&]+)", decoded)
-    if not tag_match:
-        raise ValueError(f"No 'tag' parameter found in decoded player data")
-
-    tag_html = urllib.parse.unquote(tag_match.group(1))
+        tag_html = urllib.parse.unquote(tag_match.group(1))
+    else:
+        # 3. Decode the srcdoc attribute; some iframes are ads, so pick the
+        # first candidate that actually carries an m3u8 source.
+        raw_docs = re.findall(r'<iframe[^>]*srcdoc="([^"]*)"', page_html) + re.findall(
+            r"<iframe[^>]*srcdoc='([^']*)'", page_html
+        )
+        tag_html = ""
+        for raw in raw_docs:
+            candidate = html.unescape(raw)
+            if re.search(r'<source[^>]*src="([^"]+\.m3u8)"', candidate):
+                tag_html = candidate
+                break
+        if not tag_html:
+            raise ValueError(f"No player iframe found on page: {page_url}")
 
     # 5. Extract the m3u8 source URL
     src_match = re.search(r'<source[^>]*src="([^"]+\.m3u8)"', tag_html)
